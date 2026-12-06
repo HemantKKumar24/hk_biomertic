@@ -1,4 +1,4 @@
-﻿const desk = document.querySelector(".desk");
+const desk = document.querySelector(".desk");
 
 function showFeedback(form, message, tone, field) {
   const feedback = form.querySelector(".feedback");
@@ -35,10 +35,10 @@ async function refreshDesk() {
   const response = await fetch("/desk");
   if (!response.ok) throw new Error("Refresh failed");
   const updated = new DOMParser().parseFromString(await response.text(), "text/html");
-  for (const id of ["stats", "members-panel", "visits-panel"]) {
+  for (const id of ["stats", "attendance-chart", "members-panel", "visits-panel"]) {
     const current = document.getElementById(id);
     const incoming = updated.getElementById(id);
-    if (id === "stats") {
+    if (id === "stats" || id === "attendance-chart") {
       current.replaceChildren(...incoming.childNodes);
     } else {
       current.querySelector("tbody").replaceChildren(...incoming.querySelector("tbody").childNodes);
@@ -78,7 +78,7 @@ if (desk) {
     form.elements.expires.focus();
   });
 
-  for (const form of desk.querySelectorAll("form")) {
+  for (const form of desk.querySelectorAll(".desk-grid form")) {
     form.noValidate = true;
     form.addEventListener("submit", async event => {
       event.preventDefault();
@@ -96,7 +96,7 @@ if (desk) {
       const button = form.querySelector("button");
       const label = button.textContent;
       saving = true;
-      for (const control of desk.querySelectorAll("form button:not([type=button])")) control.disabled = true;
+      for (const control of desk.querySelectorAll(".desk-grid form button:not([type=button])")) control.disabled = true;
       for (const input of form.querySelectorAll("input")) input.readOnly = true;
       button.textContent = "Saving…";
       form.setAttribute("aria-busy", "true");
@@ -127,7 +127,7 @@ if (desk) {
         saving = false;
         button.textContent = label;
         for (const input of form.querySelectorAll("input")) input.readOnly = false;
-        for (const control of desk.querySelectorAll("form button:not([type=button])")) control.disabled = false;
+        for (const control of desk.querySelectorAll(".desk-grid form button:not([type=button])")) control.disabled = false;
         form.removeAttribute("aria-busy");
       }
     });
@@ -234,3 +234,50 @@ if (scanButton) {
   });
 }
 
+
+
+for (const button of document.querySelectorAll("[data-toggle-password]")) {
+  const input = button.form.elements.key;
+  const label = button.textContent.slice(5);
+  button.hidden = false;
+  button.addEventListener("click", () => {
+    const visible = input.type === "password";
+    input.type = visible ? "text" : "password";
+    button.textContent = (visible ? "Hide " : "Show ") + label;
+  });
+}
+
+const featureFilters = document.querySelector("[data-feature-filters]");
+if (featureFilters) {
+  featureFilters.hidden = false;
+  featureFilters.addEventListener("click", event => {
+    const selected = event.target.closest("[data-filter]");
+    if (!selected) return;
+    for (const button of featureFilters.querySelectorAll("button")) {
+      button.setAttribute("aria-pressed", String(button === selected));
+    }
+    for (const card of document.querySelectorAll("[data-feature]")) {
+      const roadmap = card.dataset.feature === "Roadmap";
+      card.hidden = selected.dataset.filter === "roadmap" ? !roadmap
+        : selected.dataset.filter === "ready" && roadmap;
+    }
+  });
+}
+const fineMotion = matchMedia("(pointer: fine) and (prefers-reduced-motion: no-preference)");
+if (fineMotion.matches) {
+  document.addEventListener("pointerdown", event => {
+    if (!fineMotion.matches || event.pointerType !== "mouse" || !event.target.closest("button, a, summary")) return;
+    const ripple = document.createElement("span");
+    ripple.className = "cursor-ripple";
+    ripple.setAttribute("aria-hidden", "true");
+    ripple.style.left = event.clientX + "px";
+    ripple.style.top = event.clientY + "px";
+    document.body.append(ripple);
+    setTimeout(() => ripple.remove(), 350);
+  });
+}
+const resetLink = document.querySelector("[data-reset-link]");
+if (resetLink) {
+  resetLink.value = new URL(resetLink.value, location.origin).href;
+  resetLink.addEventListener("focus", () => resetLink.select());
+}
