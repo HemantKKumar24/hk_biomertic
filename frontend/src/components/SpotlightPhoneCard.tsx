@@ -3,56 +3,60 @@
 import { useState } from "react";
 import { MemberQrCode } from "@/components/MemberQrCode";
 
-export function SpotlightPhoneCard({
-  code = "HK-101",
-  memberName = "Aarav Mehta",
-  plan = "Strength Club",
-}: {
-  code?: string;
-  memberName?: string;
-  plan?: string;
-}) {
-  const [verified, setVerified] = useState(false);
-  const sampleQrValue = JSON.stringify({
-    v: 1,
-    club: "TEAM MUSCLE FITNESS",
-    code,
-    name: memberName,
-    plan,
-    status: "Active",
-  });
+const SAMPLE_PREVIEW_VALUE = JSON.stringify({
+  sample: true,
+  club: "TEAM MUSCLE FITNESS",
+  code: "SAMPLE-PASS",
+  note: "Visual preview only. Unique HMAC-signed passes are issued per member on first sign-in.",
+});
+
+export function SpotlightPhoneCard() {
+  const [revealed, setRevealed] = useState(false);
 
   return (
     <div className="spotlight-stage">
       <div className="spotlight-beam" aria-hidden="true" />
       <div className="spotlight-phone">
         <div className="phone-notch" />
-        <div className="phone-time">9:41</div>
-        <p className="phone-sub">DIGITAL ENTRY PASS</p>
+        <div className="phone-time">PASS</div>
+        <p className="phone-sub">SAMPLE QR PASS PREVIEW</p>
 
-        {verified ? (
+        {revealed ? (
           <div className="phone-verified arrive">
-            <span className="badge ok-badge" style={{ marginBottom: ".5rem" }}>
-              Check-In Verified &middot; Active
+            <span className="badge active" style={{ marginBottom: ".5rem" }}>
+              Sample Preview Only
             </span>
-            <strong style={{ display: "block", fontSize: "1.1rem" }}>{memberName}</strong>
-            <small style={{ color: "var(--muted)", display: "block", marginBottom: ".65rem" }}>{plan}</small>
+            <strong style={{ display: "block", fontSize: "1.02rem" }}>Persisted Per Member</strong>
+            <small style={{ color: "var(--muted)", display: "block", marginBottom: ".65rem" }}>
+              Generated once at first sign-in
+            </small>
             <div className="member-card" style={{ padding: ".6rem", marginInline: "auto" }}>
-              <MemberQrCode value={sampleQrValue} code={code} memberName={memberName} size={136} />
+              <MemberQrCode
+                value={SAMPLE_PREVIEW_VALUE}
+                code="SAMPLE-PASS"
+                memberName="Sample Preview"
+                size={136}
+                label="Sample QR Preview"
+              />
             </div>
-            <button type="button" className="quiet pill-btn" style={{ marginTop: ".75rem" }} onClick={() => setVerified(false)}>
-              Reset scanner
+            <button
+              type="button"
+              className="quiet pill-btn"
+              style={{ marginTop: ".75rem" }}
+              onClick={() => setRevealed(false)}
+            >
+              Hide sample QR
             </button>
           </div>
         ) : (
           <button
             type="button"
             className="scan-ring-btn"
-            onClick={() => setVerified(true)}
-            aria-label="Tap to simulate instant mobile check-in"
+            onClick={() => setRevealed(true)}
+            aria-label="Preview sample member QR pass"
           >
             <span className="scan-ring-outer" />
-            <span className="scan-ring-inner">TAP TO CHECK IN</span>
+            <span className="scan-ring-inner">PREVIEW SAMPLE QR</span>
           </button>
         )}
 

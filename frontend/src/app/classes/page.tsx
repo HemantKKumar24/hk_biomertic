@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowUpRight, CalendarDays, Clock, Users } from "@/components/Icons";
 import { Reveal } from "@/components/Reveal";
+import { SkeletonCard } from "@/components/Skeleton";
 import { TiltCard } from "@/components/TiltCard";
 import { apiFetch } from "@/lib/api";
 
@@ -90,7 +91,11 @@ export default function ClassesPage() {
       </div>
 
       {loading ? (
-        <p style={{ marginTop: "1.5rem" }}>Loading timetable&hellip;</p>
+        <div className="grid-3" style={{ marginTop: "1.5rem" }}>
+          <SkeletonCard lines={3} />
+          <SkeletonCard lines={3} />
+          <SkeletonCard lines={3} />
+        </div>
       ) : (
         <Reveal>
           <div className="grid-3" style={{ marginTop: "1.5rem" }}>

@@ -1,0 +1,169 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { FormEvent, useEffect, useState } from "react";
+import { Icon } from "@/components/Icons";
+import { PasswordInput } from "@/components/PasswordInput";
+import { PortalSkeleton } from "@/components/Skeleton";
+import { ApiError, apiFetch } from "@/lib/api";
+
+function routeForRole(role: string): string {
+  if (role === "SUPER_ADMIN") return "/super-admin";
+  if (role === "ADMIN") return "/admin";
+  return "/user";
+}
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [checking, setChecking] = useState(true);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [mfaStep, setMfaStep] = useState<"none" | "verify" | "setup">("none");
+  const [mfaSecret, setMfaSecret] = useState("");
+  const [mfaUri, setMfaUri] = useState("");
+  const [totpCode, setTotpCode] = useState("");
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    apiFetch<{ role: string }>("/api/auth/me", { cache: "no-store" })
+      .then((me) => router.replace(routeForRole(me.role)))
+      .catch(() => setChecking(false));
+  }, [router]);
+
+  async function handleLogin(e: FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    setError("");
+    try {
+      const res = await apiFetch<{ mfa_required: boolean; mfa_setup_required?: boolean; role: string }>(
+        "/api/auth/login",
+        {
+          method: "POST",
+          body: JSON.stringify({ email, password }),
+        }
+      );
+      if (res.mfa_required) {
+        if (res.mfa_setup_required) {
+          const setup = await apiFetch<{ secret: string; provisioning_uri: string }>("/api/auth/mfa/setup", {
+            method: "POST",
+          });
+          setMfaSecret(setup.secret);
+          setMfaUri(setup.provisioning_uri);
+          setMfaStep("setup");
+        } else {
+          setMfaStep("verify");
+        }
+        return;
+      }
+      router.push(routeForRole(res.role));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Authentication failed.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleMfaSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    setError("");
+    try {
+      const endpoint = mfaStep === "setup" ? "/api/auth/mfa/enable" : "/api/auth/mfa/verify";
+      const res = await apiFetch<{ role: string }>(endpoint, {
+        method: "POST",
+        body: JSON.stringify({ code: totpCode }),
+      });
+      router.push(routeForRole(res.role));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Invalid authenticator code.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (checking) return <PortalSkeleton title="Checking session…" />;
+
+  return (
+    <div className="wrap section auth-layout">
+      <div className="auth-photo">
+        <span>PORTAL ACCESS</span>
+      </div>
+      <section className="card glass-card auth-panel">
+        <div className="icon-tile">
+          <Icon name="users" />
+        </div>
+        <h1>{mfaStep === "none" ? "Sign in" : mfaStep === "setup" ? "Configure MFA" : "Two-Factor Check"}</h1>
+        <p>
+          {mfaStep === "none"
+            ? "Sign in with your account email and password."
+            : mfaStep === "setup"
+              ? "Super Admin accounts require TOTP authenticator enrollment."
+              : "Enter the 6-digit code from your authenticator app."}
+        </p>
+        {error ? (
+          <p className="notice arrive" data-tone="error" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        {mfaStep === "none" ? (
+          <form onSubmit={handleLogin}>
+            <label>
+              Email address
+              <input
+                type="email"
+                required
+                autoComplete="username"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </label>
+            <PasswordInput
+              label="Password"
+              name="password"
+              value={password}
+              onChange={setPassword}
+              toggleLabel="password"
+            />
+            <button type="submit" disabled={submitting}>
+              {submitting ? "Signing in…" : "Sign in"}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleMfaSubmit}>
+            {mfaStep === "setup" ? (
+              <div className="card" style={{ background: "#120e10", padding: ".85rem" }}>
+                <strong>Authenticator Secret</strong>
+                <code style={{ display: "block", marginTop: ".35rem", wordBreak: "break-all" }}>{mfaSecret}</code>
+                <small style={{ color: "var(--muted)", display: "block", marginTop: ".35rem", wordBreak: "break-all" }}>
+                  {mfaUri}
+                </small>
+              </div>
+            ) : null}
+            <label>
+              6-digit TOTP code
+              <input
+                inputMode="numeric"
+                maxLength={6}
+                required
+                placeholder="123456"
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value)}
+              />
+            </label>
+            <button type="submit" disabled={submitting}>
+              {submitting ? "Verifying…" : mfaStep === "setup" ? "Enable MFA & Sign In" : "Verify & Sign In"}
+            </button>
+          </form>
+        )}
+
+        <p style={{ marginTop: "1rem" }}>
+          <Link href="/forgot-password">Forgot password?</Link> &middot;{" "}
+          <Link href="/request-account">Request account</Link>
+        </p>
+      </section>
+    </div>
+  );
+}

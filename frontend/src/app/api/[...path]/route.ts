@@ -8,41 +8,50 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   targetUrl.search = request.nextUrl.search;
 
   const forwardHeaders = new Headers();
-  const cookie = request.headers.get("cookie");
-  if (cookie) forwardHeaders.set("cookie", cookie);
-  const contentType = request.headers.get("content-type");
-  if (contentType) forwardHeaders.set("content-type", contentType);
-  const accept = request.headers.get("accept");
-  if (accept) forwardHeaders.set("accept", accept);
+  for (const h of ["cookie", "content-type", "accept", "x-csrf-token", "user-agent", "x-forwarded-for"]) {
+    const val = request.headers.get(h);
+    if (val) forwardHeaders.set(h, val);
+  }
+  if (!forwardHeaders.get("x-forwarded-for")) {
+    const ip = request.headers.get("x-real-ip") || "127.0.0.1";
+    forwardHeaders.set("x-forwarded-for", ip);
+  }
 
   const method = request.method;
   const body = method === "GET" || method === "HEAD" ? undefined : await request.arrayBuffer();
 
-  const upstream = await fetch(targetUrl.toString(), {
-    method,
-    headers: forwardHeaders,
-    body,
-    redirect: "manual",
-  });
+  try {
+    const upstream = await fetch(targetUrl.toString(), {
+      method,
+      headers: forwardHeaders,
+      body,
+      redirect: "manual",
+    });
 
-  const responseHeaders = new Headers();
-  const upstreamType = upstream.headers.get("content-type");
-  if (upstreamType) responseHeaders.set("content-type", upstreamType);
+    const responseHeaders = new Headers();
+    const upstreamType = upstream.headers.get("content-type");
+    if (upstreamType) responseHeaders.set("content-type", upstreamType);
 
-  const setCookies =
-    typeof upstream.headers.getSetCookie === "function"
-      ? upstream.headers.getSetCookie()
-      : upstream.headers.get("set-cookie")
-        ? [upstream.headers.get("set-cookie") as string]
-        : [];
-  for (const sc of setCookies) {
-    responseHeaders.append("set-cookie", sc);
+    const setCookies =
+      typeof upstream.headers.getSetCookie === "function"
+        ? upstream.headers.getSetCookie()
+        : upstream.headers.get("set-cookie")
+          ? [upstream.headers.get("set-cookie") as string]
+          : [];
+    for (const sc of setCookies) {
+      responseHeaders.append("set-cookie", sc);
+    }
+
+    return new NextResponse(upstream.body, {
+      status: upstream.status,
+      headers: responseHeaders,
+    });
+  } catch {
+    return NextResponse.json(
+      { detail: "Backend API service unavailable. Ensure FastAPI and PostgreSQL are running." },
+      { status: 503 }
+    );
   }
-
-  return new NextResponse(upstream.body, {
-    status: upstream.status,
-    headers: responseHeaders,
-  });
 }
 
 export const GET = proxy;

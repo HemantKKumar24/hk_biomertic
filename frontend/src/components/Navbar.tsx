@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { CalendarDays, Dumbbell, ExternalLink, Menu, Sparkles, UserCheck, Users, X } from "@/components/Icons";
+import { CalendarDays, Dumbbell, ExternalLink, LogIn, Menu, Sparkles, Users, X } from "@/components/Icons";
 import { CLUB } from "@/lib/club";
 
 const LINKS = [
@@ -11,7 +11,7 @@ const LINKS = [
   { href: "/classes", label: "Schedule", Icon: CalendarDays },
   { href: "/coaches", label: "Coaches", Icon: Users },
   { href: "/features", label: "Features", Icon: Dumbbell },
-  { href: "/member", label: "Member Portal", Icon: UserCheck },
+  { href: "/login", label: "Sign In", Icon: LogIn },
 ];
 
 export function Navbar() {

@@ -1,17 +1,24 @@
-import { TMF_TESTIMONIALS } from "@/lib/club";
-
 const ROW_ONE = [
-  "State-of-the-Art Equipment",
+  "State-of-the-Art Strength Floor",
   "Personal Training & Nutrition",
-  "Morning Cardio & Strength",
+  "Morning Cardio & Conditioning",
   "Yoga, HIIT & Mobility",
   "Bowenpally, Hyderabad",
-  "Signed QR Pass Check-In",
+  "HMAC-Signed Digital Entry Pass",
+];
+
+const ROW_TWO = [
+  "Real-Time Class Capacity",
+  "Persisted User QR Credentials",
+  "Workout & PR Tracking",
+  "Instant Front-Desk Verification",
+  "Role-Isolated Admin Controls",
+  "Transparent Billing & Receipts",
 ];
 
 export function DualMarquee() {
   return (
-    <section className="section" aria-label="Member stories and club highlights">
+    <section className="section" aria-label="Club capabilities and training disciplines">
       <div className="marquee-wrap">
         <div className="marquee-track">
           {[...ROW_ONE, ...ROW_ONE].map((item, idx) => (
@@ -22,10 +29,10 @@ export function DualMarquee() {
           ))}
         </div>
         <div className="marquee-track rtl">
-          {[...TMF_TESTIMONIALS, ...TMF_TESTIMONIALS].map((t, idx) => (
+          {[...ROW_TWO, ...ROW_TWO].map((item, idx) => (
             <span className="marquee-pill" key={`r2-${idx}`}>
-              <em>&#9733;</em>
-              {t.name} ({t.tenure}) &mdash; &ldquo;{t.quote.slice(0, 72)}&hellip;&rdquo;
+              <em>&#10022;</em>
+              {item}
             </span>
           ))}
         </div>

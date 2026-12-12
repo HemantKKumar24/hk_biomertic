@@ -1,5 +1,5 @@
-import { StaffLoginForm } from "@/components/StaffLoginForm";
+import { redirect } from "next/navigation";
 
-export default function StaffLoginPage() {
-  return <StaffLoginForm />;
+export default function StaffLoginRedirectPage() {
+  redirect("/login");
 }

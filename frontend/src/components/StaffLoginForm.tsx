@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import { Icon } from "@/components/Icons";
 import { PasswordInput } from "@/components/PasswordInput";
+import { PortalSkeleton } from "@/components/Skeleton";
 import { ApiError, apiFetch, GYM_NAME, OWNER_MIN_LENGTH } from "@/lib/api";
 
 export function StaffLoginForm() {
@@ -39,11 +40,7 @@ export function StaffLoginForm() {
   }
 
   if (checking) {
-    return (
-      <div className="wrap section portal">
-        <p>Checking session&hellip;</p>
-      </div>
-    );
+    return <PortalSkeleton title="Checking staff session…" />;
   }
 
   return (

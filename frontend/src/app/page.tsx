@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AnimatedCounter } from "@/components/AnimatedCounter";
-import { CommandCenterPreview } from "@/components/CommandCenterPreview";
+import { ChartDay } from "@/components/AttendanceChart";
+import { CommandCenterPreview, PeakBucket } from "@/components/CommandCenterPreview";
 import { DualMarquee } from "@/components/DualMarquee";
 import { HeroRotator } from "@/components/HeroRotator";
 import { HexTunnelBackdrop } from "@/components/HexTunnelStage";
@@ -23,21 +24,27 @@ import {
 } from "@/components/Icons";
 import { InteractiveShowcase } from "@/components/InteractiveShowcase";
 import { Reveal } from "@/components/Reveal";
+import { SkeletonCard, SkeletonLine } from "@/components/Skeleton";
 import { SpotlightPhoneCard } from "@/components/SpotlightPhoneCard";
 import { StrengthCalculator } from "@/components/StrengthCalculator";
 import { TiltCard } from "@/components/TiltCard";
 import { apiFetch } from "@/lib/api";
-import { CLUB, DEVELOPER, TMF_PLANS } from "@/lib/club";
+import { CLUB, DEVELOPER } from "@/lib/club";
 
 interface PublicOverview {
   gym_name: string;
   whatsapp: string;
   stats: {
+    total_members: number;
     active_members: number;
+    active_rate: number;
     total_visits: number;
     sessions_this_week: number;
     classes_count: number;
+    plans_count: number;
   };
+  attendance_series: ChartDay[];
+  peak_hours: PeakBucket[];
   classes: Array<{
     id: number;
     title: string;
@@ -49,7 +56,7 @@ interface PublicOverview {
     level: string;
     upcoming_bookings: number;
   }>;
-  plans?: Array<{
+  plans: Array<{
     slug: string;
     name: string;
     description: string;
@@ -95,12 +102,14 @@ const CLUB_SPACES = [
 
 export default function HomePage() {
   const [overview, setOverview] = useState<PublicOverview | null>(null);
+  const [loading, setLoading] = useState(true);
   const [heroIdx, setHeroIdx] = useState(0);
 
   useEffect(() => {
     apiFetch<PublicOverview>("/api/public/overview", { cache: "no-store" })
       .then(setOverview)
-      .catch(() => {});
+      .catch(() => setOverview(null))
+      .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
@@ -112,7 +121,15 @@ export default function HomePage() {
 
   const whatsapp = overview?.whatsapp || CLUB.whatsappDigits;
   const whatsappValid = /^[1-9][0-9]{7,14}$/.test(whatsapp);
-  const stats = overview?.stats || { active_members: 1, total_visits: 12, sessions_this_week: 4, classes_count: 4 };
+  const stats = overview?.stats || {
+    total_members: 0,
+    active_members: 0,
+    active_rate: 0,
+    total_visits: 0,
+    sessions_this_week: 0,
+    classes_count: 0,
+    plans_count: 0,
+  };
 
   return (
     <>
@@ -132,7 +149,7 @@ export default function HomePage() {
           <div className="hero-copy">
             <p className="eyebrow hero-label">
               <Icon name="bolt" />
-              {overview?.gym_name || CLUB.name} &bull; {CLUB.portalSubdomain}
+              {overview?.gym_name || CLUB.name} &bull; Bowenpally, Hyderabad
             </p>
             <h1>
               Transform.
@@ -167,24 +184,24 @@ export default function HomePage() {
             <HexTunnelBackdrop />
             <div className="pulse-header">
               <strong>Live Club Pulse</strong>
-              <span className="pulse-dot">Bowenpally Open</span>
+              <span className="pulse-dot">Live Sync</span>
             </div>
             <div className="pulse-metrics">
               <div className="pulse-metric">
                 <span>Active Members</span>
-                <AnimatedCounter target={5000} suffix="+" />
+                {loading ? <SkeletonLine width="4rem" height="1.5rem" /> : <AnimatedCounter target={stats.active_members} />}
               </div>
               <div className="pulse-metric">
-                <span>Expert Trainers</span>
-                <AnimatedCounter target={50} suffix="+" />
+                <span>Visits This Week</span>
+                {loading ? <SkeletonLine width="4rem" height="1.5rem" /> : <AnimatedCounter target={stats.sessions_this_week} />}
               </div>
               <div className="pulse-metric">
-                <span>Years Experience</span>
-                <AnimatedCounter target={15} suffix="+" />
+                <span>Active Plans</span>
+                {loading ? <SkeletonLine width="4rem" height="1.5rem" /> : <AnimatedCounter target={stats.plans_count} />}
               </div>
               <div className="pulse-metric">
-                <span>Classes Weekly</span>
-                <AnimatedCounter target={100} suffix="+" />
+                <span>Coached Classes</span>
+                {loading ? <SkeletonLine width="4rem" height="1.5rem" /> : <AnimatedCounter target={stats.classes_count} />}
               </div>
             </div>
             <div className="hero-actions">
@@ -203,23 +220,23 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="metrics-band" aria-label="Club statistics">
+      <section className="metrics-band" aria-label="Live club statistics">
         <div className="wrap metrics-grid">
           <div className="metric-box">
-            <AnimatedCounter target={5000} suffix="+" />
-            <span>Active community members</span>
+            {loading ? <SkeletonLine width="5rem" height="2.2rem" /> : <AnimatedCounter target={stats.active_members} />}
+            <span>Active memberships</span>
           </div>
           <div className="metric-box">
-            <AnimatedCounter target={50} suffix="+" />
-            <span>Certified trainers &amp; coaches</span>
+            {loading ? <SkeletonLine width="5rem" height="2.2rem" /> : <AnimatedCounter target={stats.total_visits} />}
+            <span>Total check-ins recorded</span>
           </div>
           <div className="metric-box">
-            <AnimatedCounter target={15} suffix="+" />
-            <span>Years transforming lives</span>
+            {loading ? <SkeletonLine width="5rem" height="2.2rem" /> : <AnimatedCounter target={stats.classes_count} />}
+            <span>Active group classes</span>
           </div>
           <div className="metric-box">
-            <AnimatedCounter target={100} suffix="+" />
-            <span>Classes &amp; coaching blocks weekly</span>
+            {loading ? <SkeletonLine width="5rem" height="2.2rem" /> : <AnimatedCounter target={stats.active_rate} suffix="%" />}
+            <span>Membership active rate</span>
           </div>
         </div>
       </section>
@@ -258,58 +275,78 @@ export default function HomePage() {
       </Reveal>
 
       <Reveal>
-        <CommandCenterPreview activeMembers={stats.active_members} totalVisits={stats.total_visits} />
+        <CommandCenterPreview
+          loading={loading}
+          totalMembers={stats.total_members}
+          activeMembers={stats.active_members}
+          activeRate={stats.active_rate}
+          totalVisits={stats.total_visits}
+          sessionsThisWeek={stats.sessions_this_week}
+          classesCount={stats.classes_count}
+          attendanceSeries={overview?.attendance_series || []}
+          peakHours={overview?.peak_hours || []}
+        />
       </Reveal>
 
-      <Reveal>
-        <section className="wrap section" id="smart-entry">
-          <div className="grid" style={{ alignItems: "center", gap: "1.5rem" }}>
-            <div>
-              <p className="eyebrow">SMART ENTRY &amp; DIGITAL PASS</p>
-              <h2>Tap, Scan &amp; Walk Straight to the Gym Floor</h2>
-              <p>
-                Every {CLUB.name} member carries a live HMAC-signed QR access pass inside their Member Portal—automatically
-                synced with their plan, renewal dates, and weekly training streaks.
-              </p>
-              <div className="zone-list" style={{ marginTop: "1rem" }}>
-                <div className="card" style={{ padding: ".9rem 1rem" }}>
-                  <strong className="inline-icon-row">
-                    <HeartPulse size={16} color="var(--accent)" aria-hidden="true" />
-                    <span>1. Tap the spotlight pass</span>
-                  </strong>
-                  <p style={{ margin: ".25rem 0 0", fontSize: ".9rem" }}>
-                    Try tapping the glowing scanner ring on the right to preview instant mobile check-in.
-                  </p>
+      <section className="ambient-gym-band">
+        <div className="ambient-gym-bg" aria-hidden="true" />
+        <Reveal>
+          <section className="wrap section" id="smart-entry">
+            <div className="grid" style={{ alignItems: "center", gap: "1.5rem" }}>
+              <div>
+                <p className="eyebrow">SMART ENTRY &amp; PERSISTED QR PASS</p>
+                <h2>One Unique Pass, Persisted Across Every Session</h2>
+                <p>
+                  When a {CLUB.name} member signs in for the first time, the backend issues and persists a unique
+                  HMAC-signed QR credential. It never changes on refresh or across devices—and only rotates when you or
+                  staff explicitly regenerate it.
+                </p>
+                <div className="zone-list" style={{ marginTop: "1rem" }}>
+                  <div className="card glass-card" style={{ padding: ".9rem 1rem" }}>
+                    <strong className="inline-icon-row">
+                      <HeartPulse size={16} color="var(--accent)" aria-hidden="true" />
+                      <span>1. Sample Preview vs Live Member Pass</span>
+                    </strong>
+                    <p style={{ margin: ".25rem 0 0", fontSize: ".9rem" }}>
+                      Tap the preview ring on the right to inspect the sample QR format before signing in to claim your
+                      own persisted pass.
+                    </p>
+                  </div>
+                  <div className="card glass-card" style={{ padding: ".9rem 1rem" }}>
+                    <strong className="inline-icon-row">
+                      <Dumbbell size={16} color="var(--accent)" aria-hidden="true" />
+                      <span>2. Personalized Training &amp; Nutrition</span>
+                    </strong>
+                    <p style={{ margin: ".25rem 0 0", fontSize: ".9rem" }}>
+                      Combine Personal Training, Group Classes, Workout Logging, and Weekly Goals in one unified
+                      workspace.
+                    </p>
+                  </div>
                 </div>
-                <div className="card" style={{ padding: ".9rem 1rem" }}>
-                  <strong className="inline-icon-row">
-                    <Dumbbell size={16} color="var(--accent)" aria-hidden="true" />
-                    <span>2. Personalized Training &amp; Nutrition</span>
-                  </strong>
-                  <p style={{ margin: ".25rem 0 0", fontSize: ".9rem" }}>
-                    Combine Personal Training, Group Classes, Nutrition Plans, and Health Assessments in one place.
-                  </p>
+                <div className="hero-actions" style={{ marginTop: "1.25rem" }}>
+                  <Link className="button inline-icon-link" href="/member">
+                    <UserCheck size={16} aria-hidden="true" />
+                    <span>Open Member Portal</span>
+                  </Link>
+                  <Link className="quiet inline-icon-link" href="/coaches">
+                    <span>Meet Master Trainer Rahemathkhan</span>
+                    <ChevronRight size={15} aria-hidden="true" />
+                  </Link>
                 </div>
               </div>
-              <div className="hero-actions" style={{ marginTop: "1.25rem" }}>
-                <Link className="button inline-icon-link" href="/member">
-                  <UserCheck size={16} aria-hidden="true" />
-                  <span>Open Member Portal</span>
-                </Link>
-                <Link className="quiet inline-icon-link" href="/coaches">
-                  <span>Meet Master Trainer Rahemathkhan</span>
-                  <ChevronRight size={15} aria-hidden="true" />
-                </Link>
-              </div>
+
+              <SpotlightPhoneCard />
             </div>
-
-            <SpotlightPhoneCard code="TMF-101" memberName="Hemant Dobriyal" plan="Platinum Member" />
-          </div>
-        </section>
-      </Reveal>
+          </section>
+        </Reveal>
+      </section>
 
       <Reveal>
-        <InteractiveShowcase />
+        <InteractiveShowcase
+          classes={overview?.classes || []}
+          sessionsThisWeek={stats.sessions_this_week}
+          totalVisits={stats.total_visits}
+        />
       </Reveal>
 
       <Reveal>
@@ -328,38 +365,38 @@ export default function HomePage() {
               <ArrowUpRight size={16} aria-hidden="true" />
             </Link>
           </div>
-          <div className="grid-4">
-            {(overview?.plans && overview.plans.length
-              ? overview.plans
-              : TMF_PLANS.map((p) => ({
-                  slug: p.name.toLowerCase(),
-                  name: p.name,
-                  description: p.description,
-                  price: p.monthly,
-                  billing_period: "monthly",
-                  duration_days: 30,
-                  popular: p.popular,
-                }))
-            ).map((plan) => (
-              <TiltCard className={`card${plan.popular ? " role-card" : ""}`} key={plan.slug}>
-                <div className="record-heading">
-                  <h3>{plan.name}</h3>
-                  {plan.popular ? <span className="badge active">Popular</span> : null}
-                </div>
-                <p style={{ margin: ".5rem 0" }}>
-                  <strong style={{ fontSize: "1.55rem", color: "var(--text)" }}>
-                    &#8377;{plan.price.toLocaleString("en-IN")}
-                  </strong>{" "}
-                  <small>/ {plan.billing_period}</small>
-                </p>
-                <p style={{ fontSize: ".88rem" }}>{plan.description}</p>
-                <Link className="inline-icon-row" href={`/signup?plan=${encodeURIComponent(plan.name)}`}>
-                  <span>Get started</span>
-                  <ChevronRight size={15} aria-hidden="true" />
-                </Link>
-              </TiltCard>
-            ))}
-          </div>
+          {loading ? (
+            <div className="grid-4">
+              <SkeletonCard lines={3} />
+              <SkeletonCard lines={3} />
+              <SkeletonCard lines={3} />
+              <SkeletonCard lines={3} />
+            </div>
+          ) : overview?.plans?.length ? (
+            <div className="grid-4">
+              {overview.plans.map((plan) => (
+                <TiltCard className={`card glass-card${plan.popular ? " role-card" : ""}`} key={plan.slug}>
+                  <div className="record-heading">
+                    <h3>{plan.name}</h3>
+                    {plan.popular ? <span className="badge active">Popular</span> : null}
+                  </div>
+                  <p style={{ margin: ".5rem 0" }}>
+                    <strong style={{ fontSize: "1.55rem", color: "var(--text)" }}>
+                      &#8377;{plan.price.toLocaleString("en-IN")}
+                    </strong>{" "}
+                    <small>/ {plan.billing_period}</small>
+                  </p>
+                  <p style={{ fontSize: ".88rem" }}>{plan.description}</p>
+                  <Link className="inline-icon-row" href={`/signup?plan=${encodeURIComponent(plan.name)}`}>
+                    <span>Get started</span>
+                    <ChevronRight size={15} aria-hidden="true" />
+                  </Link>
+                </TiltCard>
+              ))}
+            </div>
+          ) : (
+            <p style={{ marginTop: "1rem" }}>Published plans will appear here automatically from the catalog.</p>
+          )}
         </section>
       </Reveal>
 
@@ -375,23 +412,32 @@ export default function HomePage() {
               <ArrowUpRight size={16} aria-hidden="true" />
             </Link>
           </div>
-          <div className="grid-4">
-            {(overview?.classes || []).slice(0, 4).map((cls) => (
-              <TiltCard className="card" key={cls.id}>
-                <span className="badge feature-badge">{cls.level}</span>
-                <h3>{cls.title}</h3>
-                <p>
-                  {cls.day_of_week} &middot; {cls.start_time} ({cls.duration_min} min)
-                  <br />
-                  {cls.coach} &middot; {cls.capacity} spots
-                </p>
-                <Link className="inline-icon-row" href="/classes">
-                  <span>Check availability</span>
-                  <ChevronRight size={15} aria-hidden="true" />
-                </Link>
-              </TiltCard>
-            ))}
-          </div>
+          {loading ? (
+            <div className="grid-4">
+              <SkeletonCard lines={2} />
+              <SkeletonCard lines={2} />
+              <SkeletonCard lines={2} />
+              <SkeletonCard lines={2} />
+            </div>
+          ) : (
+            <div className="grid-4">
+              {(overview?.classes || []).slice(0, 4).map((cls) => (
+                <TiltCard className="card glass-card" key={cls.id}>
+                  <span className="badge feature-badge">{cls.level}</span>
+                  <h3>{cls.title}</h3>
+                  <p>
+                    {cls.day_of_week} &middot; {cls.start_time} ({cls.duration_min} min)
+                    <br />
+                    {cls.coach} &middot; {cls.capacity} spots
+                  </p>
+                  <Link className="inline-icon-row" href="/classes">
+                    <span>Check availability</span>
+                    <ChevronRight size={15} aria-hidden="true" />
+                  </Link>
+                </TiltCard>
+              ))}
+            </div>
+          )}
         </section>
       </Reveal>
 
@@ -408,7 +454,7 @@ export default function HomePage() {
               </div>
               <h3>New to the club?</h3>
               <p>
-                Start with a 3-day free trial or request a Basic, Silver, Gold, or Platinum membership in Bowenpally.
+                Start with a 3-day free trial or request a membership plan in Bowenpally.
               </p>
               <Link className="inline-icon-row" href="/signup">
                 <span>Request membership</span>
@@ -421,7 +467,7 @@ export default function HomePage() {
               </div>
               <h3>Already a member?</h3>
               <p>
-                Sign in to view your QR pass, complete your profile, log workouts, and book group classes.
+                Sign in to claim your persisted QR pass, complete your profile, log workouts, and book group classes.
               </p>
               <Link className="inline-icon-row" href="/member">
                 <span>Open the member portal</span>
@@ -459,7 +505,7 @@ export default function HomePage() {
           </p>
         </details>
         <details>
-          <summary>Who developed this website?</summary>
+          <summary>Who developed this platform?</summary>
           <p>
             Engineered by <strong>{DEVELOPER.name}</strong> ({DEVELOPER.role}, {DEVELOPER.location}).{" "}
             <Link href="/about#developer">View developer info &amp; contact</Link>.
