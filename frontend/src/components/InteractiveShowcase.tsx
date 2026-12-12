@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { MemberBarcode } from "@/components/MemberBarcode";
+import { MemberQrCode } from "@/components/MemberQrCode";
 import { CLUB } from "@/lib/club";
 
 interface ChatMsg {
@@ -20,7 +20,7 @@ const CHAT_SCENARIOS: Record<string, { label: string; messages: ChatMsg[] }> = {
         text: "Hi Rahul! Your Gold Membership at TEAM MUSCLE FITNESS renews in 5 days. Want us to extend it?",
         time: "09:15 AM",
       },
-      { side: "out", text: "Yes please! Renew for Quarterly (10% off), I will pay via UPI tonight.", time: "09:17 AM" },
+      { side: "out", text: "Yes please! Extend my Gold renewal for next cycle, I will pay via UPI tonight.", time: "09:17 AM" },
       { side: "in", text: "Done! Your digital pass stays active for morning & evening batches.", time: "09:18 AM" },
     ],
   },
@@ -48,8 +48,8 @@ const CHAT_SCENARIOS: Record<string, { label: string; messages: ChatMsg[] }> = {
 const TABS = [
   {
     id: "card",
-    title: "Digital Barcode Card & Instant Check-In",
-    summary: "Type any member code below to see a real scannable Code 39 pass generated live.",
+    title: "Digital QR Access Pass & Full Lookup",
+    summary: "Type any member code below to preview a real scannable QR pass encoding access & member details.",
   },
   {
     id: "whatsapp",
@@ -133,11 +133,12 @@ export function InteractiveShowcase() {
           {TABS[activeTab].id === "card" && (
             <>
               <div className="record-heading">
-                <h3 style={{ fontSize: "1.3rem" }}>Live Code 39 Pass Generator</h3>
-                <span className="badge ok-badge">Active &middot; Verified</span>
+                <h3 style={{ fontSize: "1.3rem" }}>Live QR Access Pass Generator</h3>
+                <span className="badge ok-badge">Active &middot; HMAC Signed</span>
               </div>
               <p style={{ margin: 0 }}>
-                Type any code (2&ndash;16 letters, numbers, hyphens) to preview how your digital gym pass renders:
+                Type any code (2&ndash;16 letters, numbers, hyphens) to preview the scannable QR pass carrying club,
+                code, plan, and portal access data:
               </p>
               <label>
                 Preview member code
@@ -149,8 +150,19 @@ export function InteractiveShowcase() {
                 />
               </label>
               <div className="member-card" style={{ marginInline: "auto", width: "100%" }}>
-                <MemberBarcode code={cleanPreviewCode} />
-                <strong>{cleanPreviewCode}</strong>
+                <MemberQrCode
+                  value={JSON.stringify({
+                    v: 1,
+                    club: CLUB.name,
+                    code: cleanPreviewCode,
+                    plan: "Gold",
+                    status: "Active",
+                    url: `${CLUB.portalUrl}/member?code=${cleanPreviewCode}`,
+                  })}
+                  code={cleanPreviewCode}
+                  size={168}
+                  label="Preview QR Pass"
+                />
               </div>
               <div className="hero-actions">
                 <Link className="button" href="/member">

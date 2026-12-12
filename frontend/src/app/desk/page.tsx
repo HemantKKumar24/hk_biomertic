@@ -1,12 +1,13 @@
 "use client";
 
+import jsQR from "jsqr";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FormEvent, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AttendanceChart, ChartDay } from "@/components/AttendanceChart";
 import { DonutGauge } from "@/components/DonutGauge";
 import { Icon } from "@/components/Icons";
-import { MemberBarcode } from "@/components/MemberBarcode";
+import { MemberQrCode } from "@/components/MemberQrCode";
 import { TiltCard } from "@/components/TiltCard";
 import { ApiError, apiFetch } from "@/lib/api";
 
@@ -37,6 +38,63 @@ interface DeskMember {
   email: string;
   phone: string;
   days_left: number;
+  qr_payload?: string;
+}
+
+interface QrScanDossier {
+  access: {
+    granted: boolean;
+    reason: string;
+    signature_valid: boolean | null;
+    checked_in_today: boolean;
+    auto_checked_in: boolean;
+    check_in_message: string;
+  };
+  qr_payload: string;
+  profile: {
+    code: string;
+    name: string;
+    email: string;
+    phone: string;
+    status: string;
+    paused: boolean;
+    start_date: string;
+    expires: string;
+    payment_due: string;
+    days_left: number;
+    plan: string;
+    plan_slug: string;
+    purchased_price: number;
+    portal_access_valid_through: string;
+    has_portal_key: boolean;
+    fitness_goal: string;
+    weekly_target: number;
+    profile_complete: boolean;
+  };
+  stats: {
+    total_visits: number;
+    week_streak: number;
+    current_week_visits: number;
+    last_visit: string | null;
+  };
+  recent_visits: Array<{ day: string; time: string }>;
+  payments: Array<{
+    id: number;
+    amount: number;
+    method: string;
+    status: string;
+    reference: string;
+    kind: string;
+    plan_name: string;
+    plan_price_snapshot: number;
+    refunded_amount: number;
+    note: string;
+    paid_at: string;
+    recorded_by: string;
+  }>;
+  bookings: Array<{ id: number; title: string; coach: string; start_time: string; session_date: string }>;
+  workouts: Array<{ id: number; day: string; title: string; exercises: string; duration_min: number; feeling: string }>;
+  messages: Array<{ id: number; kind: string; title: string; body: string; read: boolean; created_at: string }>;
 }
 
 interface DeskPayment {
@@ -142,12 +200,14 @@ function DeskInner() {
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState<DeskTab>("desk");
 
-  // Check-in form state
+  // Check-in & QR scanner state
   const [checkCode, setCheckCode] = useState("");
   const [checkError, setCheckError] = useState("");
   const [checkFeedback, setCheckFeedback] = useState<{ message: string; tone: "success" | "error" | "info" } | null>(
     null
   );
+  const [autoCheckInOnScan, setAutoCheckInOnScan] = useState(false);
+  const [scannedDossier, setScannedDossier] = useState<QrScanDossier | null>(null);
 
   // Walk-in registration state
   const [walkCode, setWalkCode] = useState("");
@@ -295,6 +355,81 @@ function DeskInner() {
     };
   }, [stopCamera]);
 
+  async function inspectQrPayload(rawPayload: string, autoCheckIn = false) {
+    const trimmed = rawPayload.trim();
+    if (!trimmed) {
+      setCheckError("Scan a QR pass or enter a member code.");
+      return;
+    }
+    setSaving(true);
+    setCheckError("");
+    setCheckFeedback(null);
+    try {
+      const dossier = await apiFetch<QrScanDossier>("/api/staff/qr/scan", {
+        method: "POST",
+        body: JSON.stringify({ payload: trimmed, auto_check_in: autoCheckIn }),
+      });
+      setScannedDossier(dossier);
+      setSpotlightCode(dossier.profile.code);
+      setCheckCode(dossier.profile.code);
+      setCheckFeedback({
+        message: dossier.access.auto_checked_in
+          ? `${dossier.profile.name} (${dossier.profile.code}) — ${dossier.access.check_in_message}`
+          : `${dossier.profile.name} (${dossier.profile.code}): ${dossier.access.reason}`,
+        tone: dossier.access.granted ? "success" : "error",
+      });
+      if (dossier.access.auto_checked_in) {
+        await loadDesk();
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/admin");
+        return;
+      }
+      setScannedDossier(null);
+      setCheckFeedback({
+        message: err instanceof ApiError ? err.message : "Could not verify QR pass.",
+        tone: "error",
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleQrImageUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setScanStatus("Reading QR image…");
+    try {
+      const imgUrl = URL.createObjectURL(file);
+      const img = new Image();
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error("Could not load image."));
+        img.src = imgUrl;
+      });
+      URL.revokeObjectURL(imgUrl);
+
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth || img.width;
+      canvas.height = img.naturalHeight || img.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas unavailable.");
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const decoded = jsQR(imageData.data, imageData.width, imageData.height, { inversionAttempts: "attemptBoth" });
+      if (!decoded?.data) {
+        setScanStatus("No QR code found in that image. Try a clearer crop.");
+        return;
+      }
+      setScanStatus("QR image decoded! Loading full member record…");
+      await inspectQrPayload(decoded.data, autoCheckInOnScan);
+    } catch {
+      setScanStatus("Could not decode image file. Upload a valid QR PNG/JPG.");
+    }
+  }
+
   async function handleToggleCamera() {
     if (streamRef.current || openingRef.current) {
       stopCamera();
@@ -302,33 +437,24 @@ function DeskInner() {
       return;
     }
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-      setScanStatus("Camera access requires HTTPS on your phone. You can enter the code manually.");
-      return;
-    }
-    const BarcodeDetectorCtor = (window as unknown as { BarcodeDetector?: BarcodeDetectorConstructor })
-      .BarcodeDetector;
-    if (!BarcodeDetectorCtor) {
-      setScanStatus("This browser does not support in-page scanning. Enter the member code manually.");
+      setScanStatus("Camera access requires HTTPS or localhost. You can upload a QR image or enter/paste a pass below.");
       return;
     }
 
     const attempt = ++generationRef.current;
     openingRef.current = true;
     setCameraOpen(true);
-    setScanStatus("Opening camera…");
+    setScanStatus("Opening camera for QR pass…");
 
     try {
-      const formats = (await BarcodeDetectorCtor.getSupportedFormats()).filter(
-        (format) => format === "code_39" || format === "qr_code"
-      );
-      if (attempt !== generationRef.current) return;
-      if (!formats.length) {
-        stopCamera();
-        setScanStatus("This browser cannot scan membership cards. Enter the code manually.");
-        return;
+      const BarcodeDetectorCtor = (window as unknown as { BarcodeDetector?: BarcodeDetectorConstructor })
+        .BarcodeDetector;
+      let nativeDetector: BarcodeDetectorLike | null = null;
+      if (BarcodeDetectorCtor) {
+        const formats = (await BarcodeDetectorCtor.getSupportedFormats()).filter((format) => format === "qr_code");
+        if (formats.length) nativeDetector = new BarcodeDetectorCtor({ formats });
       }
 
-      const detector = new BarcodeDetectorCtor({ formats });
       const camera = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: { facingMode: { ideal: "environment" } },
@@ -349,25 +475,33 @@ function DeskInner() {
       await preview.play();
       if (attempt !== generationRef.current) return;
 
-      setScanStatus(
-        formats.includes("code_39")
-          ? "Point the camera at the member's barcode or QR code."
-          : "This browser supports QR only. Scan a QR containing the member code or enter it manually."
-      );
+      setScanStatus("Point the camera at the member's QR pass.");
+      const scanCanvas = document.createElement("canvas");
+      const scanCtx = scanCanvas.getContext("2d", { willReadFrequently: true });
 
       while (attempt === generationRef.current) {
-        const matches = await detector.detect(preview);
-        if (attempt !== generationRef.current) return;
-        const matched = matches
-          .map((match) => match.rawValue.trim().toUpperCase())
-          .find((value) => /^[A-Z0-9-]{2,20}$/.test(value));
-        if (matched) {
+        let rawQr = "";
+        if (nativeDetector) {
+          try {
+            const matches = await nativeDetector.detect(preview);
+            if (attempt !== generationRef.current) return;
+            rawQr = matches.find((m) => Boolean(m.rawValue?.trim()))?.rawValue.trim() || "";
+          } catch {
+            // Fall through to jsQR canvas frame decode
+          }
+        }
+        if (!rawQr && scanCtx && preview.videoWidth > 0 && preview.videoHeight > 0) {
+          scanCanvas.width = preview.videoWidth;
+          scanCanvas.height = preview.videoHeight;
+          scanCtx.drawImage(preview, 0, 0, scanCanvas.width, scanCanvas.height);
+          const frame = scanCtx.getImageData(0, 0, scanCanvas.width, scanCanvas.height);
+          const decoded = jsQR(frame.data, frame.width, frame.height, { inversionAttempts: "dontInvert" });
+          if (decoded?.data) rawQr = decoded.data.trim();
+        }
+        if (rawQr) {
           stopCamera();
-          setCheckCode(matched);
-          setCheckError("");
-          setCheckFeedback(null);
-          setScanStatus("Code scanned. Confirm the member and select Check in.");
-          checkSubmitRef.current?.focus();
+          setScanStatus("QR pass scanned! Retrieving full member record…");
+          await inspectQrPayload(rawQr, autoCheckInOnScan);
           return;
         }
         await new Promise((resolve) => setTimeout(resolve, 160));
@@ -378,8 +512,8 @@ function DeskInner() {
       const errName = error instanceof Error ? error.name : "";
       setScanStatus(
         errName === "NotAllowedError"
-          ? "Camera permission was denied. Allow it in browser settings or enter the code manually."
-          : "The scanner could not start. Check the camera or enter the code manually."
+          ? "Camera permission was denied. Allow camera access, upload a QR image, or enter the code manually."
+          : "The camera scanner could not start. Upload a QR image or enter the code manually."
       );
     }
   }
@@ -955,9 +1089,15 @@ function DeskInner() {
                     {spotlightMember.status}
                   </span>
                 </div>
-                <div className="member-card" style={{ marginTop: ".85rem", maxWidth: "18rem", padding: ".45rem" }}>
-                  <MemberBarcode code={spotlightMember.code} />
-                  <strong style={{ fontSize: ".82rem" }}>{spotlightMember.code}</strong>
+                <div className="member-card" style={{ marginTop: ".85rem", maxWidth: "16rem", padding: ".65rem" }}>
+                  <MemberQrCode
+                    value={spotlightMember.qr_payload || spotlightMember.code}
+                    code={spotlightMember.code}
+                    memberName={spotlightMember.name}
+                    size={140}
+                    showDownload
+                    label="Signed QR Access Pass"
+                  />
                 </div>
                 <p style={{ margin: ".6rem 0 .75rem", fontSize: ".88rem" }}>
                   {spotlightMember.start_date ? `Started ${spotlightMember.start_date} · ` : ""}
@@ -965,6 +1105,13 @@ function DeskInner() {
                   {spotlightMember.payment_due}
                 </p>
                 <div className="hero-actions">
+                  <button
+                    type="button"
+                    className="quiet pill-btn"
+                    onClick={() => inspectQrPayload(spotlightMember.qr_payload || spotlightMember.code, false)}
+                  >
+                    Retrieve full info
+                  </button>
                   <button
                     type="button"
                     className="quiet pill-btn"
@@ -1006,19 +1153,18 @@ function DeskInner() {
           <div className="grid desk-grid">
             <section className="card check-card">
               <h2 className="icon-heading">
-                <Icon name="check" /> Record a visit
+                <Icon name="check" /> QR Scan, Check-In &amp; Full Lookup
               </h2>
-              <p>Enter the member code or scan their Code 39 / QR pass.</p>
+              <p>Scan a member QR pass via camera, upload a QR PNG/JPG, or paste/enter a member code or signed QR payload.</p>
               <form onSubmit={handleCheckIn} noValidate aria-busy={saving ? "true" : undefined}>
                 <label>
-                  Member code
+                  Member code or QR payload
                   <input
                     name="code"
                     required
-                    maxLength={20}
-                    autoCapitalize="characters"
+                    maxLength={600}
                     autoComplete="off"
-                    placeholder="e.g. HK-101"
+                    placeholder="e.g. HK-101 or paste scanned QR JSON"
                     value={checkCode}
                     readOnly={saving}
                     aria-describedby="check-error"
@@ -1033,13 +1179,48 @@ function DeskInner() {
                 <span className="field-error" id="check-error" data-error="code">
                   {checkError}
                 </span>
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: ".45rem",
+                    flexDirection: "row",
+                    marginBottom: ".55rem",
+                    fontSize: ".86rem",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={autoCheckInOnScan}
+                    onChange={(e) => setAutoCheckInOnScan(e.target.checked)}
+                    style={{ width: "auto" }}
+                  />
+                  Auto check-in immediately when scanning an active QR pass
+                </label>
                 <div className="check-actions">
                   <button type="submit" ref={checkSubmitRef} disabled={saving}>
                     {saving ? "Saving…" : "Check in"}
                   </button>
-                  <button type="button" className="quiet" onClick={handleToggleCamera}>
-                    {cameraOpen ? "Close camera" : "Scan membership card"}
+                  <button
+                    type="button"
+                    className="quiet"
+                    disabled={saving}
+                    onClick={() => inspectQrPayload(checkCode, false)}
+                  >
+                    Retrieve full details
                   </button>
+                  <button type="button" className="quiet" onClick={handleToggleCamera}>
+                    {cameraOpen ? "Close camera" : "Scan QR camera"}
+                  </button>
+                  <label className="quiet pill-btn" style={{ cursor: "pointer", margin: 0 }}>
+                    Upload QR image
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleQrImageUpload}
+                      style={{ display: "none" }}
+                    />
+                  </label>
                 </div>
                 <video ref={videoRef} className="scan-preview" playsInline muted hidden={!cameraOpen} />
                 <p className="scan-status" role="status">
@@ -1145,6 +1326,219 @@ function DeskInner() {
               </form>
             </section>
           </div>
+
+          {scannedDossier ? (
+            <section
+              className="card"
+              id="scanned-dossier"
+              style={{
+                marginTop: "1.2rem",
+                borderColor: scannedDossier.access.granted ? "var(--ok)" : "var(--error)",
+              }}
+            >
+              <div className="record-heading">
+                <div>
+                  <p className="eyebrow">
+                    QR ACCESS &amp; FULL MEMBER DOSSIER &middot;{" "}
+                    {scannedDossier.access.signature_valid === true
+                      ? "HMAC SIGNATURE VERIFIED"
+                      : scannedDossier.access.signature_valid === null
+                        ? "DIRECT CODE LOOKUP"
+                        : "SIGNATURE INVALID"}
+                  </p>
+                  <h2>
+                    {scannedDossier.profile.name} (<code>{scannedDossier.profile.code}</code>)
+                  </h2>
+                </div>
+                <div style={{ display: "flex", gap: ".5rem", alignItems: "center", flexWrap: "wrap" }}>
+                  <span className={`badge ${scannedDossier.access.granted ? "ok-badge" : "expired"}`}>
+                    {scannedDossier.access.granted ? "ACCESS GRANTED" : "ACCESS DENIED"}
+                  </span>
+                  {scannedDossier.access.granted && !scannedDossier.access.checked_in_today ? (
+                    <button
+                      type="button"
+                      className="pill-btn"
+                      disabled={saving}
+                      onClick={() => inspectQrPayload(scannedDossier.qr_payload || scannedDossier.profile.code, true)}
+                    >
+                      Check in now
+                    </button>
+                  ) : null}
+                  {scannedDossier.access.checked_in_today ? (
+                    <span className="badge ok-badge">Checked in today</span>
+                  ) : null}
+                  <button type="button" className="quiet pill-btn" onClick={() => setScannedDossier(null)}>
+                    Close
+                  </button>
+                </div>
+              </div>
+
+              <p
+                className="notice arrive"
+                data-tone={scannedDossier.access.granted ? "success" : "error"}
+                role="status"
+                style={{ marginTop: ".65rem" }}
+              >
+                {scannedDossier.access.reason}
+                {scannedDossier.access.check_in_message ? ` · ${scannedDossier.access.check_in_message}` : ""}
+              </p>
+
+              <div className="grid" style={{ marginTop: "1rem" }}>
+                <div>
+                  <div className="member-card" style={{ marginBottom: ".75rem" }}>
+                    <MemberQrCode
+                      value={scannedDossier.qr_payload || scannedDossier.profile.code}
+                      code={scannedDossier.profile.code}
+                      memberName={scannedDossier.profile.name}
+                      size={160}
+                      showDownload
+                      label="Signed Access QR Pass"
+                    />
+                  </div>
+                  <div className="hero-actions">
+                    <Link
+                      className="quiet pill-btn"
+                      href={`/staff/membership?code=${encodeURIComponent(scannedDossier.profile.code)}`}
+                    >
+                      Edit profile &amp; plan
+                    </Link>
+                    <Link
+                      className="quiet pill-btn"
+                      href={`/member-access?code=${encodeURIComponent(scannedDossier.profile.code)}`}
+                    >
+                      Portal access key
+                    </Link>
+                    <button
+                      type="button"
+                      className="quiet pill-btn"
+                      onClick={() => {
+                        setPayCode(scannedDossier.profile.code);
+                        setPayKind("renewal");
+                        setPayPlanSlug(scannedDossier.profile.plan_slug || "");
+                        if (scannedDossier.profile.purchased_price > 0) {
+                          setPayAmount(String(scannedDossier.profile.purchased_price));
+                        }
+                        setActiveTab("payments");
+                      }}
+                    >
+                      Record payment / renew
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <h3>Profile, Membership &amp; Attendance</h3>
+                  <ul className="checklist">
+                    <li>
+                      <strong>Status:</strong> {scannedDossier.profile.status} ({scannedDossier.profile.days_left}d left)
+                    </li>
+                    <li>
+                      <strong>Plan:</strong> {scannedDossier.profile.plan}
+                      {scannedDossier.profile.purchased_price > 0
+                        ? ` (Locked ₹${scannedDossier.profile.purchased_price.toLocaleString("en-IN")})`
+                        : ""}
+                    </li>
+                    <li>
+                      <strong>Dates:</strong> Start {scannedDossier.profile.start_date || "—"} &middot; Expires{" "}
+                      {scannedDossier.profile.expires} &middot; Due {scannedDossier.profile.payment_due}
+                    </li>
+                    <li>
+                      <strong>Contact:</strong> {scannedDossier.profile.email || "No email"} &middot;{" "}
+                      {scannedDossier.profile.phone || "No phone"}
+                    </li>
+                    <li>
+                      <strong>Portal Key:</strong>{" "}
+                      {scannedDossier.profile.has_portal_key
+                        ? `Active (valid through ${scannedDossier.profile.portal_access_valid_through || "—"})`
+                        : "Not issued yet"}
+                    </li>
+                    <li>
+                      <strong>Fitness Goal &amp; Streak:</strong>{" "}
+                      {scannedDossier.profile.fitness_goal || "Not set"} &middot;{" "}
+                      {scannedDossier.stats.current_week_visits}/{scannedDossier.profile.weekly_target} this week (
+                      {scannedDossier.stats.week_streak}-week streak) &middot; {scannedDossier.stats.total_visits} total visits
+                    </li>
+                  </ul>
+                </div>
+              </div>
+
+              <div className="grid" style={{ marginTop: "1rem" }}>
+                <div>
+                  <h3>Payments ({scannedDossier.payments.length})</h3>
+                  {scannedDossier.payments.length ? (
+                    <div className="scroll">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Date</th>
+                            <th>Amount</th>
+                            <th>Method</th>
+                            <th>Status</th>
+                            <th>Ref / Note</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {scannedDossier.payments.map((p) => (
+                            <tr key={p.id}>
+                              <td>{p.paid_at}</td>
+                              <td>
+                                &#8377;{p.amount.toLocaleString("en-IN")}
+                                {p.refunded_amount > 0 ? ` (-₹${p.refunded_amount})` : ""}
+                              </td>
+                              <td>{p.method}</td>
+                              <td>{p.status}</td>
+                              <td>{p.reference || p.note || "—"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p style={{ color: "var(--muted)" }}>No payment records yet.</p>
+                  )}
+                </div>
+
+                <div>
+                  <h3>Recent Visits, Bookings &amp; Workouts</h3>
+                  <ul className="checklist">
+                    <li>
+                      <strong>Recent Visits:</strong>{" "}
+                      {scannedDossier.recent_visits.length
+                        ? scannedDossier.recent_visits
+                            .slice(0, 6)
+                            .map((v) => `${v.day} (${v.time})`)
+                            .join(", ")
+                        : "No check-ins recorded"}
+                    </li>
+                    <li>
+                      <strong>Upcoming Classes:</strong>{" "}
+                      {scannedDossier.bookings.length
+                        ? scannedDossier.bookings.map((b) => `${b.title} (${b.session_date} ${b.start_time})`).join(", ")
+                        : "None booked"}
+                    </li>
+                    <li>
+                      <strong>Recent Workouts:</strong>{" "}
+                      {scannedDossier.workouts.length
+                        ? scannedDossier.workouts
+                            .slice(0, 4)
+                            .map((w) => `${w.day}: ${w.title} (${w.duration_min}m)`)
+                            .join(", ")
+                        : "None logged"}
+                    </li>
+                    <li>
+                      <strong>Recent Messages:</strong>{" "}
+                      {scannedDossier.messages.length
+                        ? scannedDossier.messages
+                            .slice(0, 3)
+                            .map((m) => `${m.title} (${m.read ? "read" : "unread"})`)
+                            .join(", ")
+                        : "No direct messages"}
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </section>
+          ) : null}
 
           <section className="card" id="walkin-panel" style={{ marginTop: "1.2rem" }}>
             <div className="record-heading">
@@ -1362,9 +1756,16 @@ function DeskInner() {
                           <button
                             type="button"
                             className="quiet"
+                            onClick={() => inspectQrPayload(member.qr_payload || member.code, false)}
+                          >
+                            Full info
+                          </button>{" "}
+                          <button
+                            type="button"
+                            className="quiet"
                             onClick={() => setSpotlightCode(member.code)}
                           >
-                            Card
+                            QR Card
                           </button>{" "}
                           <button
                             type="button"

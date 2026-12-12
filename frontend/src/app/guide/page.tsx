@@ -19,7 +19,7 @@ export default function GuidePage() {
           </details>
           <details name="walkthrough">
             <summary>Check in when you arrive</summary>
-            <p>Show your Code 39 card to the front desk. Staff confirm active status and log your visit in seconds.</p>
+            <p>Show your signed QR pass to the front desk. Staff verify access and pull up your profile in seconds.</p>
           </details>
           <details name="walkthrough">
             <summary>Track workouts &amp; book classes</summary>

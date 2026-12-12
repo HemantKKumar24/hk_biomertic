@@ -34,6 +34,7 @@ from db import (
     USERNAME_PATTERN,
     WORKOUT_FEELINGS,
     attendance_series,
+    build_member_qr_payload,
     check_in,
     compute_member_streak,
     digest,
@@ -44,6 +45,7 @@ from db import (
     new_key_expiry,
     normalize_phone,
     open_db,
+    parse_and_verify_qr_input,
     peak_hours_series,
     resolve_plan,
     revenue_series,
@@ -55,6 +57,7 @@ from db import (
 
 GYM_NAME = os.environ.get("GYM_NAME", "TEAM MUSCLE FITNESS")
 GYM_WHATSAPP_DEFAULT = os.environ.get("GYM_WHATSAPP", "917702553859")
+PORTAL_PUBLIC_URL = os.environ.get("PORTAL_PUBLIC_URL", "https://portal.teammusclefitness.com")
 MEMBER_COOKIE = "hk_member"
 STAFF_COOKIE = "hk_staff"
 DEV_COOKIE = "hk_dev"
@@ -108,6 +111,11 @@ class StaffLoginPayload(BaseModel):
 
 class CheckInPayload(BaseModel):
     code: str = ""
+
+
+class QrScanPayload(BaseModel):
+    payload: str = ""
+    auto_check_in: bool = False
 
 
 class SaveMemberPayload(BaseModel):
@@ -708,7 +716,7 @@ def staff_desk(staff: dict = Depends(get_current_staff)):
     today_date = date.today()
     today = today_date.isoformat()
 
-    with open_db() as db:
+    with open_db() as db, db:
         visits_rows = db.execute(
             """
             SELECT name, visits.code, checked_at FROM visits
@@ -765,6 +773,10 @@ def staff_desk(staff: dict = Depends(get_current_staff)):
             FROM announcements ORDER BY id DESC LIMIT 20
             """
         ).fetchall()
+        member_qr_map = {
+            row[0]: build_member_qr_payload(db, row[0], PORTAL_PUBLIC_URL, GYM_NAME)
+            for row in member_rows
+        }
 
     members = []
     active = 0
@@ -792,6 +804,7 @@ def staff_desk(staff: dict = Depends(get_current_staff)):
                 "email": email,
                 "phone": phone,
                 "days_left": days_left,
+                "qr_payload": member_qr_map.get(code, ""),
             }
         )
 
@@ -869,15 +882,239 @@ def staff_desk(staff: dict = Depends(get_current_staff)):
 
 @app.post("/api/staff/check-in")
 def staff_check_in(payload: CheckInPayload, _staff: dict = Depends(get_current_staff)):
-    code = payload.code.strip().upper()
-    if not CODE_PATTERN.fullmatch(code):
-        return JSONResponse(status_code=422, content={"message": "Enter 2 to 20 letters, numbers or hyphens.", "field": "code"})
+    raw_input = payload.code.strip()
     try:
         with open_db() as db, db:
+            parsed_code, sig_valid, _decoded = parse_and_verify_qr_input(db, raw_input)
+            if sig_valid is False:
+                return JSONResponse(
+                    status_code=403,
+                    content={"message": "QR pass signature invalid or tampered.", "field": "code"},
+                )
+            code = parsed_code.strip().upper()
+            if not CODE_PATTERN.fullmatch(code):
+                return JSONResponse(
+                    status_code=422,
+                    content={"message": "Enter 2 to 20 letters, numbers or hyphens.", "field": "code"},
+                )
             status_code, message, field = check_in(db, code)
     except sqlite3.Error:
         return JSONResponse(status_code=503, content={"message": "The database is unavailable. Try again in a moment.", "field": None})
     return JSONResponse(status_code=status_code, content={"message": message, "field": field})
+
+
+@app.post("/api/staff/qr/scan")
+def staff_qr_scan(body: QrScanPayload, _staff: dict = Depends(get_current_staff)):
+    raw_payload = body.payload.strip()
+    if not raw_payload:
+        return JSONResponse(status_code=422, content={"message": "Scan a QR pass or enter a member code."})
+
+    today_d = date.today()
+    today_s = today_d.isoformat()
+
+    with open_db() as db, db:
+        parsed_code, sig_valid, decoded_qr = parse_and_verify_qr_input(db, raw_payload)
+        clean_code = parsed_code.strip().upper()
+
+        if sig_valid is False:
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "message": "QR pass signature invalid or tampered. Refusing automated lookup.",
+                    "access": {
+                        "granted": False,
+                        "reason": "Invalid HMAC signature in scanned QR payload.",
+                        "signature_valid": False,
+                    },
+                },
+            )
+
+        if not CODE_PATTERN.fullmatch(clean_code):
+            return JSONResponse(
+                status_code=422,
+                content={"message": "Unrecognized QR pass or member code format."},
+            )
+
+        row = db.execute(
+            """
+            SELECT ms.code, ms.name, ms.expires, ms.plan, ms.payment_due, ms.paused, ms.status,
+                   ms.start_date, ms.purchased_price, ms.plan_slug,
+                   COALESCE(mc.email, ''), COALESCE(mc.phone, ''),
+                   COALESCE(mkc.valid_through, ''),
+                   EXISTS(SELECT 1 FROM member_access ma WHERE ma.code = ms.code)
+            FROM membership_status ms
+            LEFT JOIN member_contacts mc USING (code)
+            LEFT JOIN member_key_cycles mkc USING (code)
+            WHERE ms.code = ?
+            """,
+            (clean_code,),
+        ).fetchone()
+        if not row:
+            return JSONResponse(status_code=404, content={"message": f"Member {clean_code} not found."})
+
+        (
+            code,
+            name,
+            expires,
+            plan,
+            payment_due,
+            paused,
+            status,
+            start_date,
+            purchased_price,
+            plan_slug,
+            email,
+            phone,
+            portal_valid_through,
+            has_portal_key,
+        ) = row
+
+        days_left = (date.fromisoformat(expires) - today_d).days
+        access_granted = status == "Active"
+        access_reason = "Active membership verified." if access_granted else membership_block_reason(status)
+
+        checked_in_today = bool(
+            db.execute("SELECT 1 FROM visits WHERE code = ? AND day = ?", (code, today_s)).fetchone()
+        )
+        auto_checked_in = False
+        check_in_message = "Already checked in today." if checked_in_today else ""
+
+        if body.auto_check_in and access_granted and not checked_in_today:
+            ci_code, ci_msg, _ci_field = check_in(db, code)
+            check_in_message = ci_msg
+            if ci_code in (200, 201):
+                checked_in_today = True
+                auto_checked_in = True
+
+        streak = compute_member_streak(db, code)
+        total_visits = db.execute("SELECT count(*) FROM visits WHERE code = ?", (code,)).fetchone()[0]
+        visit_rows = db.execute(
+            "SELECT day, checked_at FROM visits WHERE code = ? ORDER BY day DESC, checked_at DESC LIMIT 20",
+            (code,),
+        ).fetchall()
+        payment_rows = db.execute(
+            """
+            SELECT id, amount, method, status, reference, kind, plan_name, plan_price_snapshot,
+                   refunded_amount, note, paid_at, recorded_by
+            FROM payments
+            WHERE code = ?
+            ORDER BY id DESC LIMIT 20
+            """,
+            (code,),
+        ).fetchall()
+        booking_rows = db.execute(
+            """
+            SELECT b.id, c.title, c.coach, c.start_time, b.session_date
+            FROM class_bookings b
+            JOIN gym_classes c ON c.id = b.class_id
+            WHERE b.code = ? AND b.session_date >= ?
+            ORDER BY b.session_date ASC, c.start_time ASC
+            LIMIT 15
+            """,
+            (code, today_s),
+        ).fetchall()
+        workout_rows = db.execute(
+            """
+            SELECT id, day, title, exercises, duration_min, feeling
+            FROM workout_logs
+            WHERE code = ?
+            ORDER BY day DESC, id DESC LIMIT 10
+            """,
+            (code,),
+        ).fetchall()
+        message_rows = db.execute(
+            """
+            SELECT id, kind, title, body, read_at, created_at
+            FROM member_messages
+            WHERE code = ?
+            ORDER BY id DESC LIMIT 10
+            """,
+            (code,),
+        ).fetchall()
+        qr_payload = build_member_qr_payload(db, code, PORTAL_PUBLIC_URL, GYM_NAME)
+
+    return {
+        "access": {
+            "granted": access_granted,
+            "reason": access_reason,
+            "signature_valid": sig_valid,
+            "checked_in_today": checked_in_today,
+            "auto_checked_in": auto_checked_in,
+            "check_in_message": check_in_message,
+            "decoded_pass": decoded_qr,
+        },
+        "qr_payload": qr_payload,
+        "profile": {
+            "code": code,
+            "name": name,
+            "email": email,
+            "phone": phone,
+            "status": status,
+            "paused": bool(paused),
+            "start_date": start_date,
+            "expires": expires,
+            "payment_due": payment_due,
+            "days_left": days_left,
+            "plan": plan,
+            "plan_slug": plan_slug,
+            "purchased_price": float(purchased_price),
+            "portal_access_valid_through": portal_valid_through,
+            "has_portal_key": bool(has_portal_key),
+            "fitness_goal": streak.get("fitness_goal", ""),
+            "weekly_target": streak.get("weekly_target", 4),
+            "profile_complete": bool(email and phone and streak.get("fitness_goal")),
+        },
+        "stats": {
+            "total_visits": total_visits,
+            "week_streak": streak.get("week_streak", 0),
+            "current_week_visits": streak.get("current_week_visits", 0),
+            "last_visit": visit_rows[0][0] if visit_rows else None,
+        },
+        "recent_visits": [{"day": d, "time": at[11:16]} for d, at in visit_rows],
+        "payments": [
+            {
+                "id": pid,
+                "amount": float(amt),
+                "method": method,
+                "status": pstatus,
+                "reference": ref,
+                "kind": kind,
+                "plan_name": pname,
+                "plan_price_snapshot": float(psnap),
+                "refunded_amount": float(ref_amt),
+                "note": note,
+                "paid_at": paid_at[:16].replace("T", " "),
+                "recorded_by": rec_by,
+            }
+            for pid, amt, method, pstatus, ref, kind, pname, psnap, ref_amt, note, paid_at, rec_by in payment_rows
+        ],
+        "bookings": [
+            {"id": bid, "title": title, "coach": coach, "start_time": stime, "session_date": sdate}
+            for bid, title, coach, stime, sdate in booking_rows
+        ],
+        "workouts": [
+            {
+                "id": wid,
+                "day": wday,
+                "title": wtitle,
+                "exercises": wex,
+                "duration_min": wdur,
+                "feeling": wfeel,
+            }
+            for wid, wday, wtitle, wex, wdur, wfeel in workout_rows
+        ],
+        "messages": [
+            {
+                "id": mid,
+                "kind": mkind,
+                "title": mtitle,
+                "body": mbody,
+                "read": bool(mread),
+                "created_at": mat[:16].replace("T", " "),
+            }
+            for mid, mkind, mtitle, mbody, mread, mat in message_rows
+        ],
+    }
 
 
 @app.post("/api/staff/members")
@@ -1405,7 +1642,7 @@ def staff_toggle_class(class_id: int, payload: ToggleClassPayload, _staff: dict 
 @app.get("/api/staff/members/{code}")
 def staff_get_membership(code: str, _staff: dict = Depends(get_current_staff)):
     clean_code = code.strip().upper()
-    with open_db() as db:
+    with open_db() as db, db:
         row = db.execute(
             """
             SELECT ms.code, ms.name, ms.expires, ms.plan, ms.payment_due, ms.paused, ms.status,
@@ -1417,6 +1654,7 @@ def staff_get_membership(code: str, _staff: dict = Depends(get_current_staff)):
             """,
             (clean_code,),
         ).fetchone()
+        qr_payload = build_member_qr_payload(db, clean_code, PORTAL_PUBLIC_URL, GYM_NAME) if row else ""
     if not row:
         raise HTTPException(status_code=404, detail="Member not found.")
     return {
@@ -1432,6 +1670,7 @@ def staff_get_membership(code: str, _staff: dict = Depends(get_current_staff)):
         "plan_slug": row[9],
         "email": row[10],
         "phone": row[11],
+        "qr_payload": qr_payload,
     }
 
 
@@ -2025,7 +2264,7 @@ def member_me(member=Depends(require_active_member)):
     today = date.today()
     days_until_expiry = (date.fromisoformat(expires) - today).days
 
-    with open_db() as db:
+    with open_db() as db, db:
         visits = db.execute(
             "SELECT day, checked_at FROM visits WHERE code = ? ORDER BY day DESC LIMIT 100",
             (code,),
@@ -2074,6 +2313,7 @@ def member_me(member=Depends(require_active_member)):
             """,
             (code,),
         ).fetchall()
+        qr_payload = build_member_qr_payload(db, code, PORTAL_PUBLIC_URL, GYM_NAME)
 
     email = contact_row[0] if contact_row else ""
     phone = contact_row[1] if contact_row else ""
@@ -2086,6 +2326,7 @@ def member_me(member=Depends(require_active_member)):
         "email": email,
         "phone": phone,
         "profile_complete": bool(email and phone and streak.get("fitness_goal")),
+        "qr_payload": qr_payload,
         "start_date": start_date,
         "expires": expires,
         "days_until_expiry": days_until_expiry,

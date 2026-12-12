@@ -200,6 +200,10 @@ CREATE TABLE IF NOT EXISTS member_messages (
     created_by TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS portal_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 DEFAULT_CLASSES = (
@@ -712,3 +716,109 @@ def init_db(db_path: Path | None = None, owner_password: str | None = None, rese
                         for slug, name, desc, price, period, days, benefits, pop, avail, order in DEFAULT_PLANS
                     ],
                 )
+
+
+def get_qr_secret(db: sqlite3.Connection) -> str:
+    env_secret = os.environ.get("GYM_QR_SECRET", "").strip()
+    if env_secret:
+        return env_secret
+    row = db.execute("SELECT value FROM portal_settings WHERE key = 'qr_signing_secret'").fetchone()
+    if row and row[0]:
+        return row[0]
+    generated = secrets.token_urlsafe(32)
+    db.execute(
+        "INSERT OR IGNORE INTO portal_settings (key, value) VALUES ('qr_signing_secret', ?)",
+        (generated,),
+    )
+    saved = db.execute("SELECT value FROM portal_settings WHERE key = 'qr_signing_secret'").fetchone()
+    return saved[0] if saved else generated
+
+
+def _qr_canonical_message(data: dict) -> str:
+    return "|".join(
+        [
+            str(data.get("v", 1)),
+            str(data.get("code", "")).upper(),
+            str(data.get("name", "")),
+            str(data.get("plan", "")),
+            str(data.get("start", "")),
+            str(data.get("exp", "")),
+            str(data.get("due", "")),
+            str(data.get("iat", "")),
+        ]
+    )
+
+
+def build_member_qr_payload(
+    db: sqlite3.Connection,
+    code: str,
+    portal_url: str = "https://portal.teammusclefitness.com",
+    gym_name: str = "TEAM MUSCLE FITNESS",
+) -> str:
+    clean_code = code.strip().upper()
+    row = db.execute(
+        """
+        SELECT code, name, plan, status, start_date, expires, payment_due, purchased_price
+        FROM membership_status
+        WHERE code = ?
+        """,
+        (clean_code,),
+    ).fetchone()
+    if not row:
+        return ""
+    secret = get_qr_secret(db)
+    base_url = portal_url.strip().rstrip("/") or "https://portal.teammusclefitness.com"
+    payload = {
+        "v": 1,
+        "club": gym_name,
+        "code": row[0],
+        "name": row[1],
+        "plan": row[2],
+        "status": row[3],
+        "start": row[4] or "",
+        "exp": row[5],
+        "due": row[6],
+        "price": float(row[7] or 0),
+        "url": f"{base_url}/member?code={row[0]}",
+        "iat": datetime.now().isoformat(timespec="minutes"),
+    }
+    sig = hmac.new(
+        secret.encode("utf-8"),
+        _qr_canonical_message(payload).encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()[:24]
+    payload["sig"] = sig
+    return json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+
+
+def parse_and_verify_qr_input(db: sqlite3.Connection, raw_input: str) -> tuple[str, bool | None, dict | None]:
+    text = (raw_input or "").strip()
+    if not text:
+        return "", None, None
+
+    if text.startswith("{"):
+        try:
+            decoded = json.loads(text)
+        except json.JSONDecodeError:
+            return "", False, None
+        if not isinstance(decoded, dict):
+            return "", False, None
+        code = str(decoded.get("code", "")).strip().upper()
+        sig = str(decoded.get("sig", "")).strip()
+        if not code or not sig:
+            return code, False, decoded
+        secret = get_qr_secret(db)
+        expected = hmac.new(
+            secret.encode("utf-8"),
+            _qr_canonical_message(decoded).encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()[:24]
+        return code, hmac.compare_digest(sig, expected), decoded
+
+    if "code=" in text.lower():
+        match = re.search(r"[?&]code=([A-Za-z0-9-]{2,20})", text, flags=re.IGNORECASE)
+        if match:
+            return match.group(1).upper(), None, None
+
+    return text.upper(), None, None
+

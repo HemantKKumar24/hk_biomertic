@@ -63,7 +63,7 @@ export default function AboutPage() {
               <span>{DEVELOPER.location}</span>
             </p>
             <p>
-              Designed and engineered this full-stack FastAPI &amp; Next.js gym portal—digital Code 39 member passes,
+              Designed and engineered this full-stack FastAPI &amp; Next.js gym portal—HMAC-signed QR member passes,
               workout &amp; streak tracking, class booking, and club management tools.
             </p>
             <div className="hero-actions" style={{ marginTop: ".85rem" }}>

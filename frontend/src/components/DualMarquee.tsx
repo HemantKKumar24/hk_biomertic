@@ -6,7 +6,7 @@ const ROW_ONE = [
   "Morning Cardio & Strength",
   "Yoga, HIIT & Mobility",
   "Bowenpally, Hyderabad",
-  "Code 39 Digital Check-In",
+  "Signed QR Pass Check-In",
 ];
 
 export function DualMarquee() {

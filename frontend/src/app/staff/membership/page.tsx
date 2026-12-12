@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useEffect, useState } from "react";
+import { MemberQrCode } from "@/components/MemberQrCode";
 import { ApiError, apiFetch } from "@/lib/api";
 
 interface PlanItem {
@@ -27,6 +28,7 @@ interface MembershipDetails {
   plan_slug: string;
   email: string;
   phone: string;
+  qr_payload?: string;
 }
 
 function MembershipInner() {
@@ -173,6 +175,16 @@ function MembershipInner() {
         <span className={`badge ${member.status === "Active" ? "ok-badge" : "expired"}`}>{member.status}</span>
         {member.purchased_price > 0 ? ` · Locked price ₹${member.purchased_price.toLocaleString("en-IN")}` : ""}
       </p>
+      <div className="member-card" style={{ marginBottom: "1rem" }}>
+        <MemberQrCode
+          value={member.qr_payload || member.code}
+          code={member.code}
+          memberName={member.name}
+          size={168}
+          showDownload
+          label="Member QR Access Pass"
+        />
+      </div>
       <section className="card">
         {error ? (
           <p className="notice" data-tone="error" role="alert">

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { MemberBarcode } from "@/components/MemberBarcode";
+import { MemberQrCode } from "@/components/MemberQrCode";
 
 export function SpotlightPhoneCard({
   code = "HK-101",
@@ -13,6 +13,14 @@ export function SpotlightPhoneCard({
   plan?: string;
 }) {
   const [verified, setVerified] = useState(false);
+  const sampleQrValue = JSON.stringify({
+    v: 1,
+    club: "TEAM MUSCLE FITNESS",
+    code,
+    name: memberName,
+    plan,
+    status: "Active",
+  });
 
   return (
     <div className="spotlight-stage">
@@ -29,9 +37,8 @@ export function SpotlightPhoneCard({
             </span>
             <strong style={{ display: "block", fontSize: "1.1rem" }}>{memberName}</strong>
             <small style={{ color: "var(--muted)", display: "block", marginBottom: ".65rem" }}>{plan}</small>
-            <div className="member-card" style={{ padding: ".55rem" }}>
-              <MemberBarcode code={code} />
-              <strong style={{ fontSize: ".9rem" }}>{code}</strong>
+            <div className="member-card" style={{ padding: ".6rem", marginInline: "auto" }}>
+              <MemberQrCode value={sampleQrValue} code={code} memberName={memberName} size={136} />
             </div>
             <button type="button" className="quiet pill-btn" style={{ marginTop: ".75rem" }} onClick={() => setVerified(false)}>
               Reset scanner

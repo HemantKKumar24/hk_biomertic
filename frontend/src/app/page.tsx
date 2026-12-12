@@ -268,7 +268,7 @@ export default function HomePage() {
               <p className="eyebrow">SMART ENTRY &amp; DIGITAL PASS</p>
               <h2>Tap, Scan &amp; Walk Straight to the Gym Floor</h2>
               <p>
-                Every {CLUB.name} member carries a live Code 39 digital card inside their Member Portal—automatically
+                Every {CLUB.name} member carries a live HMAC-signed QR access pass inside their Member Portal—automatically
                 synced with their plan, renewal dates, and weekly training streaks.
               </p>
               <div className="zone-list" style={{ marginTop: "1rem" }}>
@@ -421,7 +421,7 @@ export default function HomePage() {
               </div>
               <h3>Already a member?</h3>
               <p>
-                Sign in to view your Code 39 pass, complete your profile, log workouts, and book group classes.
+                Sign in to view your QR pass, complete your profile, log workouts, and book group classes.
               </p>
               <Link className="inline-icon-row" href="/member">
                 <span>Open the member portal</span>

@@ -362,6 +362,46 @@ class PortalWorkflowTests(unittest.TestCase):
         self.assertEqual(st, 409)
         self.assertEqual(cap_err.get("message"), "This session is full.")
 
+        # Verify member QR pass contains signed full details & staff QR lookup returns complete dossier
+        st, me_with_qr = member.request("GET", "/api/member/me")
+        self.assertEqual(st, 200)
+        qr_raw = me_with_qr.get("qr_payload", "")
+        self.assertTrue(qr_raw.startswith("{"))
+        qr_json = json.loads(qr_raw)
+        self.assertEqual(qr_json["code"], "TMF-801")
+        self.assertEqual(qr_json["name"], "Walkin Athlete")
+        self.assertEqual(qr_json["plan"], "Silver")
+        self.assertTrue(qr_json["sig"])
+
+        st, dossier = staff.request("POST", "/api/staff/qr/scan", {"payload": qr_raw, "auto_check_in": False})
+        self.assertEqual(st, 200)
+        self.assertTrue(dossier["access"]["granted"])
+        self.assertIs(dossier["access"]["signature_valid"], True)
+        self.assertEqual(dossier["profile"]["code"], "TMF-801")
+        self.assertEqual(dossier["profile"]["email"], "walkin801@example.com")
+        self.assertGreaterEqual(len(dossier["payments"]), 2)
+        self.assertGreaterEqual(len(dossier["bookings"]), 1)
+        self.assertGreaterEqual(len(dossier["messages"]), 1)
+
+        # Verify tampered QR payload is rejected
+        tampered = dict(qr_json)
+        tampered["exp"] = "2099-12-31"
+        st, bad_qr = staff.request("POST", "/api/staff/qr/scan", {"payload": json.dumps(tampered)})
+        self.assertEqual(st, 403)
+        self.assertIs(bad_qr["access"]["signature_valid"], False)
+
+        # Verify auto_check_in=True via QR scan checks in TMF-802 cleanly
+        st, m2_me = member2.request("GET", "/api/member/me")
+        self.assertEqual(st, 200)
+        st, m2_dossier = staff.request(
+            "POST",
+            "/api/staff/qr/scan",
+            {"payload": m2_me["qr_payload"], "auto_check_in": True},
+        )
+        self.assertEqual(st, 200)
+        self.assertTrue(m2_dossier["access"]["auto_checked_in"])
+        self.assertTrue(m2_dossier["access"]["checked_in_today"])
+
 
 if __name__ == "__main__":
     unittest.main()

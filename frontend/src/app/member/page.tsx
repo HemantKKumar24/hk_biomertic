@@ -7,7 +7,7 @@ import { AreaLineChart } from "@/components/AreaLineChart";
 import { AttendanceChart, ChartDay } from "@/components/AttendanceChart";
 import { DonutGauge } from "@/components/DonutGauge";
 import { ChevronRight, Icon } from "@/components/Icons";
-import { MemberBarcode } from "@/components/MemberBarcode";
+import { MemberQrCode } from "@/components/MemberQrCode";
 import { PasswordInput } from "@/components/PasswordInput";
 import { TiltCard } from "@/components/TiltCard";
 import { ApiError, apiFetch, GYM_NAME } from "@/lib/api";
@@ -18,6 +18,7 @@ interface MemberData {
   email: string;
   phone: string;
   profile_complete: boolean;
+  qr_payload?: string;
   start_date: string;
   expires: string;
   days_until_expiry: number;
@@ -513,10 +514,16 @@ function MemberPortalInner() {
                 <h2>Membership card</h2>
                 <span className={`badge ${member.status.toLowerCase()}`}>{member.status}</span>
               </div>
-              <p>Show this card to the front desk.</p>
+              <p>Show this HMAC-signed QR pass at the front desk for check-in &amp; instant profile verification.</p>
               <div className="member-card">
-                <MemberBarcode code={member.code} />
-                <strong>{member.code}</strong>
+                <MemberQrCode
+                  value={member.qr_payload || member.code}
+                  code={member.code}
+                  memberName={member.name}
+                  size={196}
+                  showDownload
+                  label="HMAC-Signed Entry QR Pass"
+                />
               </div>
               <p>
                 {member.start_date ? (

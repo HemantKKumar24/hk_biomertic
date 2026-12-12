@@ -25,13 +25,13 @@ const FEATURE_GROUPS = [
   {
     title: "Staff attendance & peak hours",
     state: "Available",
-    description: "Manual or camera barcode check-ins with expiry & duplicate guards, plus 7-day and peak-hour analytics.",
+    description: "Camera, image upload, or pasted QR pass check-ins with HMAC verification, full member dossier lookup, and 7-day analytics.",
     Icon: Activity,
   },
   {
     title: "Member dashboard & workout log",
     state: "Available",
-    description: "Digital Code 39 card, attendance streaks, editable weekly goals, workout/PR logbook, and visit history.",
+    description: "Downloadable HMAC-signed QR access pass, attendance streaks, editable weekly goals, workout/PR logbook, and visit history.",
     Icon: QrCode,
   },
   {

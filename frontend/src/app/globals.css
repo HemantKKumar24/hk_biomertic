@@ -337,8 +337,13 @@ td { white-space: nowrap; }
 .portal h1 { font-size: clamp(2.5rem, 7vw, 4.5rem); margin-block: .55rem; overflow-wrap: anywhere; }
 .portal .notice { margin-bottom: 1rem; }
 .account-link { display: inline-block; text-decoration: none; }
-.member-card { padding: .7rem; max-width: 25rem; text-align: center; background: #fff; color: #101010; border-radius: .55rem; }
-.membership-barcode { width: 100%; display: block; }
+.member-card { padding: .85rem; max-width: 22rem; text-align: center; background: #fff; color: #101010; border-radius: .7rem; box-shadow: 0 12px 30px rgba(0, 0, 0, .28); }
+.qr-pass-box { display: flex; flex-direction: column; align-items: center; gap: .45rem; }
+.membership-qr { display: block; border-radius: .45rem; border: 1px solid #e5e7eb; background: #fff; max-width: 100%; height: auto; }
+.qr-pass-meta { display: grid; gap: .12rem; text-align: center; }
+.qr-pass-meta strong { font-size: 1rem; letter-spacing: .04em; color: #101010; }
+.qr-pass-meta span { font-size: .86rem; font-weight: 600; color: #1f2937; }
+.qr-pass-meta small { font-size: .72rem; color: #4b5563; text-transform: uppercase; letter-spacing: .06em; }
 .scan-preview { width: 100%; max-height: 14rem; object-fit: cover; border: 1px solid var(--line); border-radius: .6rem; }
 .scan-status { margin: 0; color: var(--muted); }
 .scan-status:empty { display: none; }
