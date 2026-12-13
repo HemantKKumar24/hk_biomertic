@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import { Icon } from "@/components/Icons";
+import { QrCodeImage } from "@/components/MemberQrCode";
 import { PasswordInput } from "@/components/PasswordInput";
 import { PortalSkeleton } from "@/components/Skeleton";
 import { ApiError, apiFetch } from "@/lib/api";
@@ -134,12 +135,19 @@ export default function LoginPage() {
         ) : (
           <form onSubmit={handleMfaSubmit}>
             {mfaStep === "setup" ? (
-              <div className="card" style={{ background: "#120e10", padding: ".85rem" }}>
-                <strong>Authenticator Secret</strong>
-                <code style={{ display: "block", marginTop: ".35rem", wordBreak: "break-all" }}>{mfaSecret}</code>
-                <small style={{ color: "var(--muted)", display: "block", marginTop: ".35rem", wordBreak: "break-all" }}>
-                  {mfaUri}
-                </small>
+              <div className="qr-pass-box" style={{ textAlign: "center" }}>
+                <QrCodeImage
+                  value={mfaUri}
+                  alt="Scan this QR code with your authenticator app"
+                  size={196}
+                />
+                <div className="qr-pass-meta">
+                  <strong>Scan with Authenticator App</strong>
+                  <small>Google Authenticator, Microsoft Authenticator, or Authy</small>
+                  <small style={{ marginTop: ".35rem", wordBreak: "break-all" }}>
+                    Manual key: <code>{mfaSecret}</code>
+                  </small>
+                </div>
               </div>
             ) : null}
             <label>
