@@ -157,15 +157,25 @@ class Settings:
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    app_env = os.environ.get("APP_ENV", "development").strip().lower() or "development"
-    raw_origins = _clean_env("CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
+    app_env = (_clean_env("APP_ENV") or _clean_env("VERCEL_ENV") or "development").lower()
+    vercel_prod_host = _clean_env("VERCEL_PROJECT_PRODUCTION_URL", "")
+    vercel_host = _clean_env("VERCEL_URL", "")
+    vercel_origins = [f"https://{h}" for h in (vercel_prod_host, vercel_host) if h]
+    default_base_url = (
+        f"https://{vercel_prod_host or vercel_host}"
+        if (vercel_prod_host or vercel_host)
+        else "http://localhost:3000"
+    )
+    raw_origins = _clean_env("CORS_ALLOWED_ORIGINS", "")
+    if not raw_origins:
+        raw_origins = ",".join(vercel_origins) if vercel_origins else "http://localhost:3000,http://127.0.0.1:3000"
     origins = tuple(
         o.strip().rstrip("/")
         for o in raw_origins.split(",")
         if o.strip() and o.strip() != "*" and not _is_placeholder(o)
     )
     if not origins:
-        origins = ("http://localhost:3000",)
+        origins = tuple(dict.fromkeys(vercel_origins)) if vercel_origins else ("http://localhost:3000",)
 
     algo = _clean_env("JWT_ALGORITHM", "RS256").upper() or "RS256"
     if algo not in {"RS256", "ES256"}:
@@ -185,7 +195,7 @@ def get_settings() -> Settings:
 
     return Settings(
         app_env=app_env,
-        app_base_url=(_clean_env("APP_BASE_URL", "http://localhost:3000") or "http://localhost:3000").rstrip("/"),
+        app_base_url=(_clean_env("APP_BASE_URL", default_base_url) or default_base_url).rstrip("/"),
         database_url=db_url,
         initial_super_admin_email=_clean_env("INITIAL_SUPER_ADMIN_EMAIL", "").lower(),
         jwt_algorithm=algo,

@@ -1,20 +1,41 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const backendBase = () => process.env.BACKEND_URL || "http://127.0.0.1:8000";
+const backendBase = (): string | null => {
+  const configured = process.env.BACKEND_URL?.trim();
+  if (configured) return configured;
+  if (process.env.NODE_ENV !== "production") return "http://127.0.0.1:8000";
+  return null;
+};
 
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  const base = backendBase();
+  if (!base) {
+    return NextResponse.json(
+      { detail: "BACKEND_URL is not configured for server-side API proxying." },
+      { status: 503 }
+    );
+  }
   const { path } = await context.params;
-  const targetUrl = new URL(`/api/${path.join("/")}`, backendBase());
+  const targetUrl = new URL(`/api/${path.join("/")}`, base);
   targetUrl.search = request.nextUrl.search;
 
   const forwardHeaders = new Headers();
-  for (const h of ["cookie", "content-type", "accept", "x-csrf-token", "user-agent", "x-forwarded-for"]) {
+  for (const h of [
+    "cookie",
+    "content-type",
+    "accept",
+    "x-csrf-token",
+    "user-agent",
+    "x-forwarded-for",
+    "x-forwarded-host",
+    "x-forwarded-proto",
+  ]) {
     const val = request.headers.get(h);
     if (val) forwardHeaders.set(h, val);
   }
   if (!forwardHeaders.get("x-forwarded-for")) {
-    const ip = request.headers.get("x-real-ip") || "127.0.0.1";
-    forwardHeaders.set("x-forwarded-for", ip);
+    const ip = request.headers.get("x-real-ip") || (process.env.NODE_ENV !== "production" ? "127.0.0.1" : "");
+    if (ip) forwardHeaders.set("x-forwarded-for", ip);
   }
 
   const method = request.method;
