@@ -12,7 +12,7 @@ export const CLUB = {
   phoneDisplay: "077025 53859",
   phoneHref: "tel:07702553859",
   whatsappDigits: process.env.NEXT_PUBLIC_GYM_WHATSAPP || "917702553859",
-  email: "Tmfitness71@gmail.com",
+  email: process.env.NEXT_PUBLIC_GYM_CONTACT_EMAIL || "interviewacc2400@gmail.com",
   mainSiteUrl: process.env.NEXT_PUBLIC_MAIN_SITE_URL || "https://www.teammusclefitness.com",
   mapsUrl: "https://maps.app.goo.gl/7U11gSJCbmX8zScS9",
   instagramUrl: "https://www.instagram.com/team_muscle_fitness_gym/",

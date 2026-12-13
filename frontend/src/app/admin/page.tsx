@@ -13,7 +13,17 @@ import { ApiError, apiFetch } from "@/lib/api";
 
 interface AdminDashboard {
   admin: { id: number; email: string; full_name: string };
-  gym: { id: number; slug: string; name: string; city: string; address: string; phone: string; email: string };
+  gym: {
+    id: number;
+    slug: string;
+    name: string;
+    city: string;
+    address: string;
+    phone: string;
+    email: string;
+    contact_email: string;
+    website: string;
+  };
   stats: {
     total_members: number;
     active_memberships: number;
@@ -115,6 +125,8 @@ export default function AdminPortalPage() {
   const [gymCity, setGymCity] = useState("");
   const [gymAddress, setGymAddress] = useState("");
   const [gymPhone, setGymPhone] = useState("");
+  const [gymContactEmail, setGymContactEmail] = useState("");
+  const [gymWebsite, setGymWebsite] = useState("");
   const [curPw, setCurPw] = useState("");
   const [newPw, setNewPw] = useState("");
 
@@ -132,6 +144,8 @@ export default function AdminPortalPage() {
       setGymCity(d.gym.city);
       setGymAddress(d.gym.address);
       setGymPhone(d.gym.phone);
+      setGymContactEmail(d.gym.contact_email || d.gym.email || "");
+      setGymWebsite(d.gym.website || "");
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
         router.replace("/login");
@@ -490,8 +504,10 @@ export default function AdminPortalPage() {
         <div className="grid">
           <section className="card">
             <h2>Gym Settings</h2>
-            <form onSubmit={async (e) => { e.preventDefault(); await apiFetch("/api/admin/gym-settings", { method: "PUT", body: JSON.stringify({ name: gymName, city: gymCity, address: gymAddress, phone: gymPhone, email: dash.gym.email }) }); setNotice({ text: "Gym settings updated.", tone: "success" }); }}>
+            <form onSubmit={async (e) => { e.preventDefault(); await apiFetch("/api/admin/gym-settings", { method: "PUT", body: JSON.stringify({ name: gymName, city: gymCity, address: gymAddress, phone: gymPhone, contact_email: gymContactEmail, website: gymWebsite }) }); setNotice({ text: "Gym settings updated.", tone: "success" }); await loadDashboard(); }}>
               <label>Gym name<input required value={gymName} onChange={(e) => setGymName(e.target.value)} /></label>
+              <label>Contact / Reply-To email<input type="email" value={gymContactEmail} onChange={(e) => setGymContactEmail(e.target.value)} placeholder="contact@yourgym.com" /></label>
+              <label>Website<input type="url" value={gymWebsite} onChange={(e) => setGymWebsite(e.target.value)} placeholder="https://www.teammusclefitness.com/" /></label>
               <label>City<input value={gymCity} onChange={(e) => setGymCity(e.target.value)} /></label>
               <label>Address<input value={gymAddress} onChange={(e) => setGymAddress(e.target.value)} /></label>
               <label>Phone<input value={gymPhone} onChange={(e) => setGymPhone(e.target.value)} /></label>

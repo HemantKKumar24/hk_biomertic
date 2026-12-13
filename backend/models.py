@@ -47,6 +47,8 @@ class Gym(Base):
     address: Mapped[str] = mapped_column(String(300), nullable=False, default="")
     phone: Mapped[str] = mapped_column(String(32), nullable=False, default="")
     email: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    contact_email: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    website: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="ACTIVE", index=True)
     settings_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)

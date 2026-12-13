@@ -15,7 +15,7 @@ from config import get_settings
 from database import get_db
 from deps import require_csrf, require_super_admin, require_super_admin_reauth
 from email_service import send_templated_email
-from helpers import SLUG_PATTERN, compute_effective_membership_status, normalize_phone
+from helpers import EMAIL_PATTERN, SLUG_PATTERN, compute_effective_membership_status, normalize_phone
 from models import (
     AccountRequest,
     AuditLog,
@@ -40,10 +40,18 @@ class CreateGymPayload(BaseModel):
     address: str = ""
     phone: str = ""
     email: str = ""
+    contact_email: str = ""
+    website: str = ""
 
 
-class UpdateGymStatusPayload(BaseModel):
-    status: Literal["ACTIVE", "SUSPENDED", "DEACTIVATED"]
+class UpdateGymPayload(BaseModel):
+    status: Literal["ACTIVE", "SUSPENDED", "DEACTIVATED"] | None = None
+    name: str | None = None
+    city: str | None = None
+    address: str | None = None
+    phone: str | None = None
+    contact_email: str | None = None
+    website: str | None = None
 
 
 class CreatePlatformUserPayload(BaseModel):
@@ -161,7 +169,9 @@ def list_gyms(
                 "city": g.city,
                 "address": g.address,
                 "phone": g.phone,
-                "email": g.email,
+                "email": g.contact_email or g.email,
+                "contact_email": g.contact_email or g.email,
+                "website": g.website,
                 "status": g.status,
                 "admins_count": admins_count,
                 "users_count": users_count,
@@ -185,13 +195,19 @@ def create_gym(
     if db.execute(select(Gym.id).where(Gym.slug == slug)).scalar_one_or_none():
         raise HTTPException(status_code=409, detail="Gym slug already exists.")
 
+    contact_email = (payload.contact_email or payload.email).strip().lower()[:160]
+    if contact_email and not EMAIL_PATTERN.fullmatch(contact_email):
+        raise HTTPException(status_code=422, detail="Enter a valid gym contact email address.")
+
     gym = Gym(
         slug=slug,
         name=payload.name.strip()[:120],
         city=payload.city.strip()[:80],
         address=payload.address.strip()[:300],
         phone=payload.phone.strip()[:32],
-        email=payload.email.strip()[:120],
+        email=contact_email[:120],
+        contact_email=contact_email,
+        website=payload.website.strip()[:255],
         status="ACTIVE",
     )
     db.add(gym)
@@ -205,16 +221,22 @@ def create_gym(
         resource_type="gym",
         resource_id=gym.id,
         request=request,
-        metadata={"name": gym.name, "slug": gym.slug},
+        metadata={"name": gym.name, "slug": gym.slug, "contact_email": gym.contact_email},
     )
     db.commit()
-    return {"id": gym.id, "slug": gym.slug, "name": gym.name}
+    return {
+        "id": gym.id,
+        "slug": gym.slug,
+        "name": gym.name,
+        "contact_email": gym.contact_email,
+        "website": gym.website,
+    }
 
 
 @router.patch("/gyms/{gym_id}", dependencies=[Depends(require_csrf)])
-def update_gym_status(
+def update_gym(
     gym_id: int,
-    payload: UpdateGymStatusPayload,
+    payload: UpdateGymPayload,
     request: Request,
     principal: tuple[User, UserSession] = Depends(require_super_admin_reauth),
     db: Session = Depends(get_db),
@@ -223,23 +245,54 @@ def update_gym_status(
     gym = db.execute(select(Gym).where(Gym.id == gym_id)).scalar_one_or_none()
     if not gym:
         raise HTTPException(status_code=404, detail="Gym not found.")
-    gym.status = payload.status
-    if payload.status in {"SUSPENDED", "DEACTIVATED"}:
-        gym_users = db.execute(select(User.id).where(User.gym_id == gym_id)).scalars().all()
-        for uid in gym_users:
-            revoke_all_user_sessions(db, uid, f"gym_{payload.status.lower()}")
+
+    changes: dict[str, str] = {}
+    if payload.name is not None and payload.name.strip():
+        gym.name = payload.name.strip()[:120]
+        changes["name"] = gym.name
+    if payload.city is not None:
+        gym.city = payload.city.strip()[:80]
+        changes["city"] = gym.city
+    if payload.address is not None:
+        gym.address = payload.address.strip()[:300]
+    if payload.phone is not None:
+        gym.phone = payload.phone.strip()[:32]
+    if payload.contact_email is not None:
+        clean_email = payload.contact_email.strip().lower()[:160]
+        if clean_email and not EMAIL_PATTERN.fullmatch(clean_email):
+            raise HTTPException(status_code=422, detail="Enter a valid gym contact email address.")
+        gym.contact_email = clean_email
+        gym.email = clean_email[:120]
+        changes["contact_email"] = clean_email
+    if payload.website is not None:
+        gym.website = payload.website.strip()[:255]
+        changes["website"] = gym.website
+    if payload.status is not None:
+        gym.status = payload.status
+        changes["status"] = payload.status
+        if payload.status in {"SUSPENDED", "DEACTIVATED"}:
+            gym_users = db.execute(select(User.id).where(User.gym_id == gym_id)).scalars().all()
+            for uid in gym_users:
+                revoke_all_user_sessions(db, uid, f"gym_{payload.status.lower()}")
+
     log_audit(
         db,
-        "GYM_STATUS_CHANGED",
+        "GYM_UPDATED" if payload.status is None else "GYM_STATUS_CHANGED",
         actor_user_id=sa_user.id,
         gym_id=gym.id,
         resource_type="gym",
         resource_id=gym.id,
         request=request,
-        metadata={"status": payload.status},
+        metadata=changes,
     )
     db.commit()
-    return {"ok": True, "status": gym.status}
+    return {
+        "ok": True,
+        "status": gym.status,
+        "name": gym.name,
+        "contact_email": gym.contact_email,
+        "website": gym.website,
+    }
 
 
 @router.get("/account-requests")
@@ -352,14 +405,16 @@ def approve_account_request(
     )
     db.commit()
 
+    target_gym = db.execute(select(Gym).where(Gym.id == target_gym_id)).scalar_one_or_none()
     send_templated_email(
         user.email,
         "account_approved",
         {
-            "app_name": settings.gym_name,
+            "app_name": target_gym.name if target_gym else settings.gym_name,
             "full_name": user.full_name,
             "action_url": f"{settings.app_base_url}/set-password?token={setup_token}",
         },
+        gym=target_gym,
     )
     return {
         "message": f"Approved {user.full_name} ({target_role}). Password setup email dispatched.",
@@ -506,12 +561,13 @@ def create_platform_user(
             user.email,
             "invitation",
             {
-                "app_name": settings.gym_name,
+                "app_name": gym.name,
                 "full_name": user.full_name,
                 "role": user.role,
                 "gym_name": gym.name,
                 "action_url": f"{settings.app_base_url}/set-password?token={setup_token}",
             },
+            gym=gym,
         )
     return {
         "id": user.id,
@@ -553,6 +609,7 @@ def change_user_status(
     )
     db.commit()
 
+    target_gym = db.execute(select(Gym).where(Gym.id == user.gym_id)).scalar_one_or_none() if user.gym_id else None
     tpl = {"SUSPENDED": "account_suspended", "DEACTIVATED": "account_deactivated", "ACTIVE": "account_reactivated"}[
         payload.status
     ]
@@ -560,11 +617,13 @@ def change_user_status(
         user.email,
         tpl,
         {
-            "app_name": settings.gym_name,
+            "app_name": target_gym.name if target_gym else settings.gym_name,
             "full_name": user.full_name,
             "reason": payload.reason or "Platform moderation",
             "action_url": f"{settings.app_base_url}/login",
         },
+        gym=target_gym,
+        reply_to=settings.initial_super_admin_email if user.gym_id is None else None,
     )
     return {"ok": True, "status": user.status}
 
@@ -638,15 +697,18 @@ def trigger_user_password_reset(
     )
     db.commit()
 
+    target_gym = db.execute(select(Gym).where(Gym.id == user.gym_id)).scalar_one_or_none() if user.gym_id else None
     send_templated_email(
         user.email,
         "password_reset",
         {
-            "app_name": settings.gym_name,
+            "app_name": target_gym.name if target_gym else settings.gym_name,
             "full_name": user.full_name,
             "expiry_minutes": "30",
             "action_url": f"{settings.app_base_url}/reset-password?token={raw}",
         },
+        gym=target_gym,
+        reply_to=settings.initial_super_admin_email if user.gym_id is None else None,
     )
     return {"message": "Password reset link issued and active sessions revoked.", "reset_path": f"/reset-password?token={raw}"}
 

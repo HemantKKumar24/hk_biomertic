@@ -362,15 +362,18 @@ def forgot_password(payload: ForgotPasswordPayload, request: Request, db: Sessio
     if user and user.status == "ACTIVE":
         raw_token = _issue_one_time_token(db, user.id, "PASSWORD_RESET", minutes=30)
         db.commit()
+        user_gym = db.execute(select(Gym).where(Gym.id == user.gym_id)).scalar_one_or_none() if user.gym_id else None
         send_templated_email(
             user.email,
             "password_reset",
             {
-                "app_name": settings.gym_name,
+                "app_name": user_gym.name if user_gym else settings.gym_name,
                 "full_name": user.full_name,
                 "expiry_minutes": "30",
                 "action_url": f"{settings.app_base_url}/reset-password?token={raw_token}",
             },
+            gym=user_gym,
+            reply_to=settings.initial_super_admin_email if user.gym_id is None else None,
         )
     return {"message": "If an active account matches that email, a reset link has been sent."}
 

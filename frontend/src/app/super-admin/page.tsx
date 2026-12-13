@@ -30,7 +30,7 @@ export default function SuperAdminPortalPage() {
   const [notice, setNotice] = useState<{ text: string; tone: "success" | "error" | "info" } | null>(null);
 
   const [requests, setRequests] = useState<Array<{ id: number; full_name: string; email: string; requested_role: string; status: string; city: string; goal: string }>>([]);
-  const [gyms, setGyms] = useState<Array<{ id: number; slug: string; name: string; city: string; status: string; admins_count: number; users_count: number }>>([]);
+  const [gyms, setGyms] = useState<Array<{ id: number; slug: string; name: string; city: string; phone: string; contact_email: string; website: string; status: string; admins_count: number; users_count: number }>>([]);
   const [users, setUsers] = useState<Array<{ id: number; email: string; full_name: string; role: string; status: string; gym_name: string | null }>>([]);
   const [payments, setPayments] = useState<Array<{ id: number; gym_name: string; full_name: string; amount: number; refunded_amount: number; status: string; paid_at: string }>>([]);
   const [audits, setAudits] = useState<Array<{ id: number; action: string; actor_user_id: number | null; target_user_id: number | null; ip_address: string; created_at: string }>>([]);
@@ -39,6 +39,13 @@ export default function SuperAdminPortalPage() {
 
   const [gymName, setGymName] = useState("");
   const [gymCity, setGymCity] = useState("");
+  const [gymContactEmail, setGymContactEmail] = useState("");
+  const [gymWebsite, setGymWebsite] = useState("");
+  const [editingGymId, setEditingGymId] = useState<number | null>(null);
+  const [editGymName, setEditGymName] = useState("");
+  const [editGymCity, setEditGymCity] = useState("");
+  const [editGymEmail, setEditGymEmail] = useState("");
+  const [editGymWebsite, setEditGymWebsite] = useState("");
   const [uName, setUName] = useState("");
   const [uEmail, setUEmail] = useState("");
   const [uRole, setURole] = useState<"ADMIN" | "USER">("ADMIN");
@@ -184,9 +191,11 @@ export default function SuperAdminPortalPage() {
         <div className="grid">
           <section className="card">
             <h2>Create Gym</h2>
-            <form onSubmit={(e) => { e.preventDefault(); handleAction(() => apiFetch("/api/super-admin/gyms", { method: "POST", body: JSON.stringify({ name: gymName, city: gymCity }) }).then((r) => { setGymName(""); setGymCity(""); return r as { message?: string }; })); }}>
+            <form onSubmit={(e) => { e.preventDefault(); handleAction(() => apiFetch("/api/super-admin/gyms", { method: "POST", body: JSON.stringify({ name: gymName, city: gymCity, contact_email: gymContactEmail, website: gymWebsite }) }).then((r) => { setGymName(""); setGymCity(""); setGymContactEmail(""); setGymWebsite(""); return r as { message?: string }; })); }}>
               <label>Gym name<input required value={gymName} onChange={(e) => setGymName(e.target.value)} /></label>
               <label>City<input value={gymCity} onChange={(e) => setGymCity(e.target.value)} /></label>
+              <label>Contact / Reply-To email<input type="email" required value={gymContactEmail} onChange={(e) => setGymContactEmail(e.target.value)} placeholder="contact@gym.com" /></label>
+              <label>Website<input type="url" value={gymWebsite} onChange={(e) => setGymWebsite(e.target.value)} placeholder="https://example.com/" /></label>
               <button type="submit">Create gym</button>
             </form>
           </section>
@@ -195,11 +204,31 @@ export default function SuperAdminPortalPage() {
             <div className="zone-list">
               {gyms.map((g) => (
                 <article className="card" style={{ background: "#120e10", padding: ".85rem" }} key={g.id}>
-                  <div className="record-heading"><strong>{g.name} ({g.city})</strong><span className="badge ok-badge">{g.status}</span></div>
+                  <div className="record-heading"><strong>{g.name} ({g.city || "—"})</strong><span className="badge ok-badge">{g.status}</span></div>
+                  <p style={{ margin: ".3rem 0", fontSize: ".9rem" }}>
+                    Contact: <code>{g.contact_email || "—"}</code>{g.website ? <> · {g.website}</> : null}
+                  </p>
                   <p style={{ margin: ".3rem 0" }}>Admins: {g.admins_count} · Users: {g.users_count}</p>
-                  <button type="button" className="quiet pill-btn" onClick={() => handleAction(() => apiFetch(`/api/super-admin/gyms/${g.id}`, { method: "PATCH", body: JSON.stringify({ status: g.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE" }) }))}>
-                    {g.status === "ACTIVE" ? "Suspend Gym" : "Reactivate Gym"}
-                  </button>
+                  <div className="hero-actions" style={{ marginTop: ".45rem" }}>
+                    <button type="button" className="quiet pill-btn" onClick={() => { setEditingGymId(g.id); setEditGymName(g.name); setEditGymCity(g.city); setEditGymEmail(g.contact_email || ""); setEditGymWebsite(g.website || ""); }}>
+                      Edit Details
+                    </button>
+                    <button type="button" className="quiet pill-btn" onClick={() => handleAction(() => apiFetch(`/api/super-admin/gyms/${g.id}`, { method: "PATCH", body: JSON.stringify({ status: g.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE" }) }))}>
+                      {g.status === "ACTIVE" ? "Suspend Gym" : "Reactivate Gym"}
+                    </button>
+                  </div>
+                  {editingGymId === g.id ? (
+                    <form style={{ marginTop: ".75rem" }} onSubmit={(e) => { e.preventDefault(); handleAction(() => apiFetch(`/api/super-admin/gyms/${g.id}`, { method: "PATCH", body: JSON.stringify({ name: editGymName, city: editGymCity, contact_email: editGymEmail, website: editGymWebsite }) }).then(() => { setEditingGymId(null); return { message: "Gym details updated." }; })); }}>
+                      <label>Gym name<input required value={editGymName} onChange={(e) => setEditGymName(e.target.value)} /></label>
+                      <label>City<input value={editGymCity} onChange={(e) => setEditGymCity(e.target.value)} /></label>
+                      <label>Contact / Reply-To email<input type="email" value={editGymEmail} onChange={(e) => setEditGymEmail(e.target.value)} /></label>
+                      <label>Website<input value={editGymWebsite} onChange={(e) => setEditGymWebsite(e.target.value)} /></label>
+                      <div className="hero-actions">
+                        <button type="submit" className="pill-btn">Save</button>
+                        <button type="button" className="quiet pill-btn" onClick={() => setEditingGymId(null)}>Cancel</button>
+                      </div>
+                    </form>
+                  ) : null}
                 </article>
               ))}
             </div>

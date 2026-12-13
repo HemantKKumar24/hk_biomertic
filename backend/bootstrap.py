@@ -131,19 +131,30 @@ def bootstrap_platform(db: Session, *, super_admin_password: str | None = None) 
     if not settings.initial_super_admin_email:
         raise ConfigurationError("INITIAL_SUPER_ADMIN_EMAIL must be configured in environment.")
 
+    default_contact = (settings.email_reply_to or "").strip().lower()
+    default_website = "https://www.teammusclefitness.com/"
     gym = db.execute(select(Gym).where(Gym.slug == "team-muscle-fitness")).scalar_one_or_none()
     if not gym:
         gym = Gym(
             slug="team-muscle-fitness",
-            name=settings.gym_name,
+            name="Team Muscle Fitness" if settings.gym_name.strip().upper() == "TEAM MUSCLE FITNESS" else settings.gym_name,
             city="Hyderabad",
             address="Bowenpally, Hyderabad, Telangana 500009",
             phone=settings.gym_whatsapp or "",
-            email="",
+            email=default_contact,
+            contact_email=default_contact,
+            website=default_website,
             status="ACTIVE",
         )
         db.add(gym)
         db.flush()
+    else:
+        if not gym.contact_email and (gym.email or default_contact):
+            gym.contact_email = gym.email or default_contact
+        if not gym.email and gym.contact_email:
+            gym.email = gym.contact_email
+        if not gym.website:
+            gym.website = default_website
     seed_gym_defaults(db, gym)
 
     super_admin = db.execute(

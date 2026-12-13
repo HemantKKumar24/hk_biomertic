@@ -6,7 +6,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr
 from sqlalchemy import asc, desc, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,7 @@ from deps import assert_same_gym, require_admin, require_csrf
 from email_service import send_templated_email
 from helpers import (
     CODE_PATTERN,
+    EMAIL_PATTERN,
     SLUG_PATTERN,
     attendance_series,
     compute_effective_membership_status,
@@ -53,6 +54,8 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 
 class AdminCreateMemberPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     full_name: str
     email: EmailStr
     phone: str = ""
@@ -160,6 +163,8 @@ class AdminGymSettingsPayload(BaseModel):
     address: str = ""
     phone: str = ""
     email: str = ""
+    contact_email: str | None = None
+    website: str | None = None
 
 
 def _insert_gym_payment(
@@ -292,7 +297,9 @@ def admin_dashboard(
             "city": gym.city,
             "address": gym.address,
             "phone": gym.phone,
-            "email": gym.email,
+            "email": gym.contact_email or gym.email,
+            "contact_email": gym.contact_email or gym.email,
+            "website": gym.website,
             "status": gym.status,
         },
         "today": today.isoformat(),
@@ -526,15 +533,17 @@ def create_gym_member(
     db.commit()
 
     if payload.send_setup_email:
+        gym = db.execute(select(Gym).where(Gym.id == gym_id)).scalar_one_or_none()
         send_templated_email(
             user.email,
             "password_setup",
             {
-                "app_name": settings.gym_name,
+                "app_name": gym.name if gym else settings.gym_name,
                 "full_name": user.full_name,
                 "expiry_minutes": "1440",
                 "action_url": f"{settings.app_base_url}/set-password?token={setup_token}",
             },
+            gym=gym,
         )
 
     return {
@@ -726,6 +735,7 @@ def update_gym_member_status(
     )
     db.commit()
 
+    gym = db.execute(select(Gym).where(Gym.id == admin_user.gym_id)).scalar_one_or_none()
     tpl = {
         "SUSPENDED": "account_suspended",
         "DEACTIVATED": "account_deactivated",
@@ -735,11 +745,12 @@ def update_gym_member_status(
         user.email,
         tpl,
         {
-            "app_name": settings.gym_name,
+            "app_name": gym.name if gym else settings.gym_name,
             "full_name": user.full_name,
             "reason": payload.reason or "Updated by gym administrator",
             "action_url": f"{settings.app_base_url}/login",
         },
+        gym=gym,
     )
     return {"message": f"Member status updated to {payload.status}."}
 
@@ -1358,11 +1369,19 @@ def update_gym_settings(
 ):
     admin_user, _ = principal
     gym = db.execute(select(Gym).where(Gym.id == admin_user.gym_id)).scalar_one()
+    resolved_email = payload.contact_email if payload.contact_email is not None else (payload.email or None)
+    if resolved_email is not None:
+        contact_email = resolved_email.strip().lower()[:160]
+        if contact_email and not EMAIL_PATTERN.fullmatch(contact_email):
+            raise HTTPException(status_code=422, detail="Enter a valid gym contact email address.")
+        gym.contact_email = contact_email
+        gym.email = contact_email[:120]
     gym.name = payload.name.strip()[:120]
     gym.city = payload.city.strip()[:80]
     gym.address = payload.address.strip()[:300]
     gym.phone = payload.phone.strip()[:32]
-    gym.email = payload.email.strip()[:120]
+    if payload.website is not None:
+        gym.website = payload.website.strip()[:255]
     log_audit(db, "GYM_SETTINGS_UPDATED", actor_user_id=admin_user.id, gym_id=gym.id, request=request)
     db.commit()
     return {"message": "Gym settings saved."}

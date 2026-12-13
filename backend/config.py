@@ -115,6 +115,7 @@ class Settings:
     smtp_password: str
     email_from: str
     email_from_name: str
+    email_reply_to: str
     resend_api_key: str
     sendgrid_api_key: str
     postmark_server_token: str
@@ -228,6 +229,7 @@ def get_settings() -> Settings:
         smtp_password="" if _is_placeholder(os.environ.get("SMTP_PASSWORD", "")) else os.environ.get("SMTP_PASSWORD", ""),
         email_from=_clean_env("EMAIL_FROM", ""),
         email_from_name=_clean_env("EMAIL_FROM_NAME", "Gym Management") or "Gym Management",
+        email_reply_to=_clean_env("EMAIL_REPLY_TO", ""),
         resend_api_key=_clean_env("RESEND_API_KEY", ""),
         sendgrid_api_key=_clean_env("SENDGRID_API_KEY", ""),
         postmark_server_token=_clean_env("POSTMARK_SERVER_TOKEN", ""),

@@ -3,6 +3,7 @@ import logging
 import smtplib
 from abc import ABC, abstractmethod
 from email.message import EmailMessage
+from typing import Any
 
 import httpx
 
@@ -17,12 +18,28 @@ class EmailDeliveryError(RuntimeError):
 
 class EmailProvider(ABC):
     @abstractmethod
-    def send(self, *, to_email: str, subject: str, html_body: str, text_body: str) -> None:
+    def send(
+        self,
+        *,
+        to_email: str,
+        subject: str,
+        html_body: str,
+        text_body: str,
+        reply_to: str | None = None,
+    ) -> None:
         raise NotImplementedError
 
 
 class DisabledEmailProvider(EmailProvider):
-    def send(self, *, to_email: str, subject: str, html_body: str, text_body: str) -> None:
+    def send(
+        self,
+        *,
+        to_email: str,
+        subject: str,
+        html_body: str,
+        text_body: str,
+        reply_to: str | None = None,
+    ) -> None:
         # Never log raw tokens, passwords, or full bodies containing setup links
         logger.warning("Email provider is disabled; skipped email '%s' to %s", subject, to_email)
 
@@ -38,11 +55,21 @@ class SMTPProvider(EmailProvider):
         self.from_email = from_email
         self.from_name = from_name
 
-    def send(self, *, to_email: str, subject: str, html_body: str, text_body: str) -> None:
+    def send(
+        self,
+        *,
+        to_email: str,
+        subject: str,
+        html_body: str,
+        text_body: str,
+        reply_to: str | None = None,
+    ) -> None:
         msg = EmailMessage()
         msg["Subject"] = subject
         msg["From"] = f"{self.from_name} <{self.from_email}>"
         msg["To"] = to_email
+        if reply_to:
+            msg["Reply-To"] = reply_to
         msg.set_content(text_body)
         msg.add_alternative(html_body, subtype="html")
         try:
@@ -66,17 +93,28 @@ class ResendProvider(EmailProvider):
         self.from_email = from_email
         self.from_name = from_name
 
-    def send(self, *, to_email: str, subject: str, html_body: str, text_body: str) -> None:
+    def send(
+        self,
+        *,
+        to_email: str,
+        subject: str,
+        html_body: str,
+        text_body: str,
+        reply_to: str | None = None,
+    ) -> None:
+        payload: dict[str, object] = {
+            "from": f"{self.from_name} <{self.from_email}>",
+            "to": [to_email],
+            "subject": subject,
+            "html": html_body,
+            "text": text_body,
+        }
+        if reply_to:
+            payload["reply_to"] = reply_to
         resp = httpx.post(
             "https://api.resend.com/emails",
             headers={"Authorization": f"Bearer {self.api_key}"},
-            json={
-                "from": f"{self.from_name} <{self.from_email}>",
-                "to": [to_email],
-                "subject": subject,
-                "html": html_body,
-                "text": text_body,
-            },
+            json=payload,
             timeout=15,
         )
         if resp.status_code >= 400:
@@ -91,19 +129,30 @@ class SendGridProvider(EmailProvider):
         self.from_email = from_email
         self.from_name = from_name
 
-    def send(self, *, to_email: str, subject: str, html_body: str, text_body: str) -> None:
+    def send(
+        self,
+        *,
+        to_email: str,
+        subject: str,
+        html_body: str,
+        text_body: str,
+        reply_to: str | None = None,
+    ) -> None:
+        payload: dict[str, object] = {
+            "personalizations": [{"to": [{"email": to_email}]}],
+            "from": {"email": self.from_email, "name": self.from_name},
+            "subject": subject,
+            "content": [
+                {"type": "text/plain", "value": text_body},
+                {"type": "text/html", "value": html_body},
+            ],
+        }
+        if reply_to:
+            payload["reply_to"] = {"email": reply_to}
         resp = httpx.post(
             "https://api.sendgrid.com/v3/mail/send",
             headers={"Authorization": f"Bearer {self.api_key}"},
-            json={
-                "personalizations": [{"to": [{"email": to_email}]}],
-                "from": {"email": self.from_email, "name": self.from_name},
-                "subject": subject,
-                "content": [
-                    {"type": "text/plain", "value": text_body},
-                    {"type": "text/html", "value": html_body},
-                ],
-            },
+            json=payload,
             timeout=15,
         )
         if resp.status_code >= 400:
@@ -118,17 +167,28 @@ class PostmarkProvider(EmailProvider):
         self.from_email = from_email
         self.from_name = from_name
 
-    def send(self, *, to_email: str, subject: str, html_body: str, text_body: str) -> None:
+    def send(
+        self,
+        *,
+        to_email: str,
+        subject: str,
+        html_body: str,
+        text_body: str,
+        reply_to: str | None = None,
+    ) -> None:
+        payload: dict[str, object] = {
+            "From": f"{self.from_name} <{self.from_email}>",
+            "To": to_email,
+            "Subject": subject,
+            "HtmlBody": html_body,
+            "TextBody": text_body,
+        }
+        if reply_to:
+            payload["ReplyTo"] = reply_to
         resp = httpx.post(
             "https://api.postmarkapp.com/email",
             headers={"X-Postmark-Server-Token": self.server_token},
-            json={
-                "From": f"{self.from_name} <{self.from_email}>",
-                "To": to_email,
-                "Subject": subject,
-                "HtmlBody": html_body,
-                "TextBody": text_body,
-            },
+            json=payload,
             timeout=15,
         )
         if resp.status_code >= 400:
@@ -242,11 +302,36 @@ def render_email_template(template_name: str, context: dict[str, str]) -> tuple[
     return subject, wrapped_html, body_text
 
 
-def send_templated_email(to_email: str, template_name: str, context: dict[str, str]) -> bool:
+def resolve_reply_to(*, gym: Any = None, reply_to: str | None = None) -> str | None:
+    if reply_to is not None:
+        return reply_to.strip() or None
+    if gym is not None:
+        gym_email = (getattr(gym, "contact_email", "") or getattr(gym, "email", "") or "").strip()
+        if gym_email:
+            return gym_email
+    settings = get_settings()
+    return settings.email_reply_to.strip() or None
+
+
+def send_templated_email(
+    to_email: str,
+    template_name: str,
+    context: dict[str, str],
+    *,
+    gym: Any = None,
+    reply_to: str | None = None,
+) -> bool:
     subject, html_body, text_body = render_email_template(template_name, context)
+    resolved_reply_to = resolve_reply_to(gym=gym, reply_to=reply_to)
     provider = get_email_provider()
     try:
-        provider.send(to_email=to_email, subject=subject, html_body=html_body, text_body=text_body)
+        provider.send(
+            to_email=to_email,
+            subject=subject,
+            html_body=html_body,
+            text_body=text_body,
+            reply_to=resolved_reply_to,
+        )
         return True
     except Exception as exc:
         logger.error("Failed to send '%s' email to %s: %s", template_name, to_email, exc)

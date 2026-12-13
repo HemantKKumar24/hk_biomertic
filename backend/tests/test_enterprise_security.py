@@ -4,6 +4,7 @@ import unittest
 from datetime import timedelta
 from pathlib import Path
 
+from unittest.mock import patch
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -40,9 +41,9 @@ from audit import _sanitize_dict  # noqa: E402
 from config import ConfigurationError, get_settings, normalize_postgres_url  # noqa: E402
 from database import check_db_connection, reset_engine_cache  # noqa: E402
 from deps import assert_same_gym  # noqa: E402
-from email_service import render_email_template  # noqa: E402
+from email_service import ResendProvider, render_email_template, send_templated_email  # noqa: E402
 import main as app_main  # noqa: E402
-from models import Base, User  # noqa: E402
+from models import Base, Gym, User  # noqa: E402
 from security import (  # noqa: E402
     create_access_jwt,
     decode_access_jwt,
@@ -147,6 +148,74 @@ class EnterpriseSecurityUnitTests(unittest.TestCase):
         self.assertIn("[REDACTED]", sanitized)
         self.assertNotIn("123", sanitized)
         self.assertNotIn("abc", sanitized)
+
+    def test_resend_provider_from_and_reply_to_payload(self):
+        captured: dict[str, object] = {}
+
+        class FakeResp:
+            status_code = 200
+
+        def fake_post(url, *, headers=None, json=None, timeout=15):
+            captured["url"] = url
+            captured["headers"] = headers
+            captured["json"] = json
+            return FakeResp()
+
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "EMAIL_PROVIDER": "resend",
+                    "EMAIL_FROM": "notifications@teammusclefitness.com",
+                    "EMAIL_FROM_NAME": "TMF Gym Management",
+                    "EMAIL_REPLY_TO": "interviewacc2400@gmail.com",
+                    "RESEND_API_KEY": "re_test_key_placeholder",
+                },
+            ),
+            patch("email_service.httpx.post", side_effect=fake_post),
+        ):
+            get_settings.cache_clear()
+            gym_tmf = Gym(id=1, slug="team-muscle-fitness", name="Team Muscle Fitness", contact_email="interviewacc2400@gmail.com")
+            ok = send_templated_email(
+                "member@example.com",
+                "account_approved",
+                {"app_name": gym_tmf.name, "full_name": "Member", "action_url": "https://portal.teammusclefitness.com/set-password?token=t"},
+                gym=gym_tmf,
+            )
+            self.assertTrue(ok)
+            self.assertIsInstance(captured["json"], dict)
+            self.assertEqual(captured["json"]["from"], "TMF Gym Management <notifications@teammusclefitness.com>")
+            self.assertEqual(captured["json"]["reply_to"], "interviewacc2400@gmail.com")
+            self.assertEqual(captured["json"]["to"], ["member@example.com"])
+
+            gym_b = Gym(id=2, slug="iron-peak", name="Iron Peak", contact_email="ironpeak@example.com")
+            send_templated_email(
+                "gymb-member@example.com",
+                "invitation",
+                {"app_name": gym_b.name, "full_name": "Gym B Member", "role": "USER", "gym_name": gym_b.name, "action_url": "https://portal.teammusclefitness.com/set-password?token=t2"},
+                gym=gym_b,
+            )
+            self.assertEqual(captured["json"]["reply_to"], "ironpeak@example.com")
+
+            # Changing gym contact_email updates future email Reply-To automatically
+            gym_b.contact_email = "desk-b@example.com"
+            send_templated_email(
+                "gymb-member@example.com",
+                "password_reset",
+                {"app_name": gym_b.name, "full_name": "Gym B Member", "expiry_minutes": "30", "action_url": "https://portal.teammusclefitness.com/reset-password?token=t3"},
+                gym=gym_b,
+            )
+            self.assertEqual(captured["json"]["reply_to"], "desk-b@example.com")
+
+            # Platform email uses explicit Super Admin reply_to
+            send_templated_email(
+                "hkoffice2402@gmail.com",
+                "account_requested",
+                {"app_name": "TMF", "full_name": "Req", "requester_email": "req@example.com", "requested_role": "ADMIN", "action_url": "https://portal.teammusclefitness.com/super-admin"},
+                reply_to="hkoffice2402@gmail.com",
+            )
+            self.assertEqual(captured["json"]["reply_to"], "hkoffice2402@gmail.com")
+        get_settings.cache_clear()
 
     def test_security_headers_csrf_and_unauthenticated_guards(self):
         r_health = self.client.get("/api/health")

@@ -61,7 +61,19 @@ def public_config():
 @router.get("/public/gyms")
 def public_gyms(db: Session = Depends(get_db)):
     gyms = db.execute(select(Gym).where(Gym.status == "ACTIVE").order_by(Gym.name.asc())).scalars().all()
-    return {"gyms": [{"id": g.id, "slug": g.slug, "name": g.name, "city": g.city} for g in gyms]}
+    return {
+        "gyms": [
+            {
+                "id": g.id,
+                "slug": g.slug,
+                "name": g.name,
+                "city": g.city,
+                "contact_email": g.contact_email or g.email,
+                "website": g.website,
+            }
+            for g in gyms
+        ]
+    }
 
 
 @router.get("/plans")
@@ -140,6 +152,8 @@ def public_overview(gym_slug: str = Query(default=""), db: Session = Depends(get
     if not gym:
         return {
             "gym_name": settings.gym_name,
+            "contact_email": settings.email_reply_to,
+            "website": "",
             "whatsapp": settings.gym_whatsapp,
             "supported_message_channels": ["in_app"],
             "external_checkout_configured": False,
@@ -205,6 +219,8 @@ def public_overview(gym_slug: str = Query(default=""), db: Session = Depends(get
 
     return {
         "gym_name": gym.name,
+        "contact_email": gym.contact_email or gym.email,
+        "website": gym.website,
         "whatsapp": settings.gym_whatsapp,
         "supported_message_channels": ["in_app"],
         "external_checkout_configured": False,
@@ -335,6 +351,7 @@ def _create_account_request(
                 "requested_role": payload.requested_role,
                 "action_url": review_url,
             },
+            reply_to=settings.initial_super_admin_email or None,
         )
     return {"status": "received", "request_id": req_row.id, "account_status": "PENDING"}
 
