@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+.venv/
+myenv/
+backend/.venv/
+backend/myenv/
+backend/__pycache__/
+backend/**/__pycache__/
+frontend/node_modules/
+frontend/.next/
+*.sqlite3
+*.sqlite3-*
