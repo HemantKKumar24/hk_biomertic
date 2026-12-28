@@ -1,6 +1,8 @@
 .env
 .env.*
 !.env.example
+*.pem
+frontend/.cert/
 .venv/
 myenv/
 backend/.venv/

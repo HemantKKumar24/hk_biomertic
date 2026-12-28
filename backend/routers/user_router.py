@@ -15,6 +15,8 @@ from helpers import (
     compute_membership_payment_summary,
     compute_user_streak,
     enforce_pending_payment_suspension,
+    format_gym_time,
+    gym_today,
     normalize_phone,
 )
 from models import (
@@ -69,7 +71,7 @@ def get_user_dashboard(
     db: Session = Depends(get_db),
 ):
     user, _sess = principal
-    today = date.today()
+    today = gym_today()
     gym = db.execute(select(Gym).where(Gym.id == user.gym_id)).scalar_one_or_none()
     membership = db.execute(select(Membership).where(Membership.user_id == user.id)).scalar_one_or_none()
 
@@ -185,7 +187,7 @@ def get_user_dashboard(
         "visits": [
             {
                 "day": v.visit_day.isoformat(),
-                "time": f"{v.checked_at:%H:%M}",
+                "time": format_gym_time(v.checked_at),
                 "gym_name": gym.name if gym else "",
                 "method": v.method,
                 "source_type": v.source_type,
@@ -347,7 +349,7 @@ def add_workout(
     if not 5 <= payload.duration_min <= 300:
         raise HTTPException(status_code=422, detail="Duration must be between 5 and 300 minutes.")
     try:
-        wday = date.fromisoformat(payload.day.strip() or date.today().isoformat())
+        wday = date.fromisoformat(payload.day.strip() or gym_today().isoformat())
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid workout date.") from exc
 
@@ -392,9 +394,9 @@ def list_user_classes(
 ):
     user, _ = principal
     try:
-        target_d = date.fromisoformat(session_date) if session_date else date.today()
+        target_d = date.fromisoformat(session_date) if session_date else gym_today()
     except ValueError:
-        target_d = date.today()
+        target_d = gym_today()
 
     classes = (
         db.execute(
@@ -440,10 +442,10 @@ def book_class(
 ):
     user, _ = principal
     try:
-        sdate = date.fromisoformat(payload.session_date.strip() or date.today().isoformat())
+        sdate = date.fromisoformat(payload.session_date.strip() or gym_today().isoformat())
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid session date.") from exc
-    if sdate < date.today():
+    if sdate < gym_today():
         raise HTTPException(status_code=422, detail="Choose today or a future date.")
 
     cls = db.execute(

@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 
+const UPSTREAM_TIMEOUT_MS = 60_000;
+
 const backendBase = (): string | null => {
-  const configured = process.env.BACKEND_URL?.trim();
+  const configured = process.env.BACKEND_URL?.trim().replace(/\/+$/, "");
   if (configured) return configured;
   if (process.env.NODE_ENV !== "production") return "http://127.0.0.1:8000";
   return null;
@@ -16,7 +18,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     );
   }
   const { path } = await context.params;
-  const targetUrl = new URL(`/api/${path.join("/")}`, base);
+  const targetUrl = new URL(`${base}/api/${path.join("/")}`);
   targetUrl.search = request.nextUrl.search;
 
   const forwardHeaders = new Headers();
@@ -41,6 +43,8 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
 
   const method = request.method;
   const body = method === "GET" || method === "HEAD" ? undefined : await request.arrayBuffer();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
 
   try {
     const upstream = await fetch(targetUrl.toString(), {
@@ -48,6 +52,8 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       headers: forwardHeaders,
       body,
       redirect: "manual",
+      cache: "no-store",
+      signal: controller.signal,
     });
 
     const responseHeaders = new Headers();
@@ -68,11 +74,18 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       status: upstream.status,
       headers: responseHeaders,
     });
-  } catch {
+  } catch (err) {
+    const isTimeout = err instanceof Error && err.name === "AbortError";
     return NextResponse.json(
-      { detail: "Backend API service unavailable. Ensure FastAPI and PostgreSQL are running." },
-      { status: 503 }
+      {
+        detail: isTimeout
+          ? "Backend took too long to wake up. Please retry in a few seconds."
+          : "Backend API service unavailable. If hosted on a free tier, it may be waking up — retry shortly.",
+      },
+      { status: isTimeout ? 504 : 503 }
     );
+  } finally {
+    clearTimeout(timer);
   }
 }
 

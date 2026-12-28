@@ -463,7 +463,7 @@ def approve_account_request(
     db.commit()
 
     target_gym = db.execute(select(Gym).where(Gym.id == target_gym_id)).scalar_one_or_none()
-    send_templated_email(
+    email_sent = send_templated_email(
         user.email,
         "account_approved",
         {
@@ -473,11 +473,18 @@ def approve_account_request(
         },
         gym=target_gym,
     )
-    return {
-        "message": f"Approved {user.full_name} ({target_role}). Password setup email dispatched.",
+    resp: dict[str, object] = {
+        "message": (
+            f"Approved {user.full_name} ({target_role}). Password setup email dispatched."
+            if email_sent
+            else f"Approved {user.full_name} ({target_role}), but setup email could not be delivered."
+        ),
         "user_id": user.id,
-        "setup_path": f"/set-password?token={setup_token}",
+        "email_sent": email_sent,
     }
+    if settings.app_env == "development":
+        resp["setup_path"] = f"/set-password?token={setup_token}"
+    return resp
 
 
 @router.post("/account-requests/{request_id}/reject", dependencies=[Depends(require_csrf)])
@@ -770,13 +777,16 @@ def approve_platform_user(
         revoke_prefix="super_admin",
         request=request,
     )
+    email_sent = bool(result.get("email_sent"))
     msg = (
         f"Approved {user.full_name} ({user.role}) — account is now ACTIVE and setup email sent."
+        if result["approved"] and email_sent
+        else f"Approved {user.full_name} ({user.role}) — account is now ACTIVE, but setup email could not be delivered."
         if result["approved"]
         else f"Activated {user.full_name} ({user.role})."
     )
-    resp: dict[str, object] = {"ok": True, "status": result["status"], "message": msg}
-    if result["setup_path"]:
+    resp: dict[str, object] = {"ok": True, "status": result["status"], "email_sent": email_sent, "message": msg}
+    if result["setup_path"] and get_settings().app_env == "development":
         resp["setup_path"] = result["setup_path"]
     return resp
 
@@ -808,13 +818,16 @@ def change_user_status(
         revoke_prefix="super_admin",
         request=request,
     )
+    email_sent = bool(result.get("email_sent"))
     msg = (
         f"Approved {user.full_name} — account is now ACTIVE and setup email sent."
+        if result["approved"] and email_sent
+        else f"Approved {user.full_name} — account is now ACTIVE, but setup email could not be delivered."
         if result["approved"]
         else f"Updated account status for {user.full_name} to {result['status']}."
     )
-    resp: dict[str, object] = {"ok": True, "status": result["status"], "message": msg}
-    if result["setup_path"]:
+    resp: dict[str, object] = {"ok": True, "status": result["status"], "email_sent": email_sent, "message": msg}
+    if result["setup_path"] and get_settings().app_env == "development":
         resp["setup_path"] = result["setup_path"]
     return resp
 
@@ -869,7 +882,7 @@ def trigger_user_password_reset(
         raise HTTPException(status_code=404, detail="User not found.")
 
     target_gym = db.execute(select(Gym).where(Gym.id == user.gym_id)).scalar_one_or_none() if user.gym_id else None
-    raw = issue_password_reset_for_user(
+    raw, email_sent = issue_password_reset_for_user(
         db,
         target_user=user,
         actor_user_id=sa_user.id,
@@ -877,7 +890,17 @@ def trigger_user_password_reset(
         revoke_reason="super_admin_password_reset",
         request=request,
     )
-    return {"message": "Password reset link issued and active sessions revoked.", "reset_path": f"/reset-password?token={raw}"}
+    resp: dict[str, object] = {
+        "email_sent": email_sent,
+        "message": (
+            "Password reset link issued and active sessions revoked."
+            if email_sent
+            else "Password reset token issued and active sessions revoked, but email delivery failed."
+        ),
+    }
+    if get_settings().app_env == "development":
+        resp["reset_path"] = f"/reset-password?token={raw}"
+    return resp
 
 
 @router.delete("/users/{user_id}", dependencies=[Depends(require_csrf)])
@@ -1158,136 +1181,6 @@ def revoke_any_session(
     return {"ok": True}
 
 
-@router.get("/attendance")
-def list_platform_attendance(
-    gym_id: int | None = Query(default=None),
-    user_id: int | None = Query(default=None),
-    search: str = Query(default=""),
-    from_date: str = Query(default=""),
-    to_date: str = Query(default=""),
-    method: str = Query(default=""),
-    scanner_device_id: str = Query(default=""),
-    page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=30, ge=1, le=100),
-    _principal: tuple[User, UserSession] = Depends(require_super_admin),
-    db: Session = Depends(get_db),
-):
-    return query_attendance_page(
-        db,
-        gym_id=gym_id,
-        user_id=user_id,
-        search=search,
-        from_date=from_date,
-        to_date=to_date,
-        method=method,
-        scanner_device_id=scanner_device_id,
-        page=page,
-        page_size=page_size,
-    )
-
-
-@router.get("/scanners")
-def list_platform_scanners(
-    gym_id: int | None = Query(default=None),
-    _principal: tuple[User, UserSession] = Depends(require_super_admin),
-    db: Session = Depends(get_db),
-):
-    stmt = select(ScannerDevice, Gym).join(Gym, Gym.id == ScannerDevice.gym_id).order_by(ScannerDevice.id.asc())
-    if gym_id is not None:
-        stmt = stmt.where(ScannerDevice.gym_id == gym_id)
-    rows = db.execute(stmt).all()
-    return {"items": [serialize_scanner_device(d, g.name) for d, g in rows]}
-
-
-@router.post("/scanners", status_code=201, dependencies=[Depends(require_csrf)])
-def create_platform_scanner(
-    payload: SuperAdminCreateScannerPayload,
-    request: Request,
-    principal: tuple[User, UserSession] = Depends(require_super_admin),
-    db: Session = Depends(get_db),
-):
-    sa_user, _ = principal
-    gym = db.execute(select(Gym).where(Gym.id == payload.gym_id)).scalar_one_or_none()
-    if not gym:
-        raise HTTPException(status_code=404, detail="Gym not found.")
-    device, raw_pairing, expires_at = register_scanner_device(
-        db,
-        gym=gym,
-        device_name=payload.device_name,
-        device_type=payload.device_type,
-        actor_user_id=sa_user.id,
-        request=request,
-        device_identifier=payload.device_identifier,
-    )
-    db.commit()
-    link_info = dispatch_scanner_pairing_email(
-        device=device,
-        gym=gym,
-        raw_pairing_token=raw_pairing,
-        target_email=payload.send_to_email,
-        public_base_url=payload.public_base_url,
-        request=request,
-    )
-    return {
-        "scanner": serialize_scanner_device(device, gym.name),
-        "scanner_id": device.id,
-        "pairing_token": raw_pairing,
-        "pairing_url": link_info["pairing_url"],
-        "emailed_to": link_info["emailed_to"],
-        "pairing_expires_at": expires_at.isoformat(),
-    }
-
-
-@router.post("/scanners/{scanner_id}/pair-token", dependencies=[Depends(require_csrf)])
-def issue_platform_scanner_pairing(
-    scanner_id: int,
-    request: Request,
-    payload: SuperAdminScannerPairTokenPayload | None = None,
-    principal: tuple[User, UserSession] = Depends(require_super_admin),
-    db: Session = Depends(get_db),
-):
-    sa_user, _ = principal
-    device = db.execute(select(ScannerDevice).where(ScannerDevice.id == scanner_id)).scalar_one_or_none()
-    if not device:
-        raise HTTPException(status_code=404, detail="Scanner device not found.")
-    gym = db.execute(select(Gym).where(Gym.id == device.gym_id)).scalar_one_or_none()
-    raw_pairing, expires_at = issue_scanner_pairing_token(db, device=device, actor_user_id=sa_user.id, request=request)
-    db.commit()
-    link_info = dispatch_scanner_pairing_email(
-        device=device,
-        gym=gym,
-        raw_pairing_token=raw_pairing,
-        target_email=payload.send_to_email if payload else "",
-        public_base_url=payload.public_base_url if payload else "",
-        request=request,
-    )
-    return {
-        "scanner_id": device.id,
-        "device_identifier": device.device_identifier,
-        "pairing_token": raw_pairing,
-        "pairing_url": link_info["pairing_url"],
-        "emailed_to": link_info["emailed_to"],
-        "pairing_expires_at": expires_at.isoformat(),
-    }
-
-
-@router.patch("/scanners/{scanner_id}", dependencies=[Depends(require_csrf)])
-def update_platform_scanner_status(
-    scanner_id: int,
-    payload: SuperAdminUpdateScannerPayload,
-    request: Request,
-    principal: tuple[User, UserSession] = Depends(require_super_admin_reauth),
-    db: Session = Depends(get_db),
-):
-    sa_user, _ = principal
-    device = db.execute(select(ScannerDevice).where(ScannerDevice.id == scanner_id)).scalar_one_or_none()
-    if not device:
-        raise HTTPException(status_code=404, detail="Scanner device not found.")
-    update_scanner_status(db, device=device, status=payload.status, actor_user_id=sa_user.id, request=request)
-    db.commit()
-    return {"ok": True, "status": device.status}
-
-
 @router.get("/settings")
 def get_platform_settings(
     _principal: tuple[User, UserSession] = Depends(require_super_admin),
@@ -1314,133 +1207,3 @@ def update_platform_settings(
     log_audit(db, "PLATFORM_SETTINGS_UPDATED", actor_user_id=sa_user.id, request=request)
     db.commit()
     return {"ok": True}
-
-
-@router.get("/attendance")
-def list_platform_attendance(
-    gym_id: int | None = Query(default=None),
-    user_id: int | None = Query(default=None),
-    search: str = Query(default=""),
-    from_date: str = Query(default=""),
-    to_date: str = Query(default=""),
-    method: str = Query(default=""),
-    scanner_device_id: str = Query(default=""),
-    page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=30, ge=1, le=100),
-    _principal: tuple[User, UserSession] = Depends(require_super_admin),
-    db: Session = Depends(get_db),
-):
-    return query_attendance_page(
-        db,
-        gym_id=gym_id,
-        user_id=user_id,
-        search=search,
-        from_date=from_date,
-        to_date=to_date,
-        method=method,
-        scanner_device_id=scanner_device_id,
-        page=page,
-        page_size=page_size,
-    )
-
-
-@router.get("/scanners")
-def list_platform_scanners(
-    gym_id: int | None = Query(default=None),
-    _principal: tuple[User, UserSession] = Depends(require_super_admin),
-    db: Session = Depends(get_db),
-):
-    stmt = select(ScannerDevice, Gym).join(Gym, Gym.id == ScannerDevice.gym_id).order_by(ScannerDevice.id.asc())
-    if gym_id is not None:
-        stmt = stmt.where(ScannerDevice.gym_id == gym_id)
-    rows = db.execute(stmt).all()
-    return {"items": [serialize_scanner_device(d, g.name) for d, g in rows]}
-
-
-@router.post("/scanners", status_code=201, dependencies=[Depends(require_csrf)])
-def create_platform_scanner(
-    payload: SuperAdminCreateScannerPayload,
-    request: Request,
-    principal: tuple[User, UserSession] = Depends(require_super_admin),
-    db: Session = Depends(get_db),
-):
-    sa_user, _ = principal
-    gym = db.execute(select(Gym).where(Gym.id == payload.gym_id)).scalar_one_or_none()
-    if not gym:
-        raise HTTPException(status_code=404, detail="Gym not found.")
-    device, raw_pairing, expires_at = register_scanner_device(
-        db,
-        gym=gym,
-        device_name=payload.device_name,
-        device_type=payload.device_type,
-        actor_user_id=sa_user.id,
-        request=request,
-        device_identifier=payload.device_identifier,
-    )
-    db.commit()
-    link_info = dispatch_scanner_pairing_email(
-        device=device,
-        gym=gym,
-        raw_pairing_token=raw_pairing,
-        target_email=payload.send_to_email,
-        public_base_url=payload.public_base_url,
-        request=request,
-    )
-    return {
-        "scanner": serialize_scanner_device(device, gym.name),
-        "scanner_id": device.id,
-        "pairing_token": raw_pairing,
-        "pairing_url": link_info["pairing_url"],
-        "emailed_to": link_info["emailed_to"],
-        "pairing_expires_at": expires_at.isoformat(),
-    }
-
-
-@router.post("/scanners/{scanner_id}/pair-token", dependencies=[Depends(require_csrf)])
-def issue_platform_scanner_pairing(
-    scanner_id: int,
-    request: Request,
-    payload: SuperAdminScannerPairTokenPayload | None = None,
-    principal: tuple[User, UserSession] = Depends(require_super_admin),
-    db: Session = Depends(get_db),
-):
-    sa_user, _ = principal
-    device = db.execute(select(ScannerDevice).where(ScannerDevice.id == scanner_id)).scalar_one_or_none()
-    if not device:
-        raise HTTPException(status_code=404, detail="Scanner device not found.")
-    gym = db.execute(select(Gym).where(Gym.id == device.gym_id)).scalar_one_or_none()
-    raw_pairing, expires_at = issue_scanner_pairing_token(db, device=device, actor_user_id=sa_user.id, request=request)
-    db.commit()
-    link_info = dispatch_scanner_pairing_email(
-        device=device,
-        gym=gym,
-        raw_pairing_token=raw_pairing,
-        target_email=payload.send_to_email if payload else "",
-        public_base_url=payload.public_base_url if payload else "",
-        request=request,
-    )
-    return {
-        "scanner_id": device.id,
-        "device_identifier": device.device_identifier,
-        "pairing_token": raw_pairing,
-        "pairing_url": link_info["pairing_url"],
-        "emailed_to": link_info["emailed_to"],
-        "pairing_expires_at": expires_at.isoformat(),
-    }
-
-
-@router.patch("/scanners/{scanner_id}", dependencies=[Depends(require_csrf)])
-def update_platform_scanner_status(
-    scanner_id: int,
-    payload: SuperAdminUpdateScannerPayload,
-    request: Request,
-    principal: tuple[User, UserSession] = Depends(require_super_admin_reauth),
-    db: Session = Depends(get_db),
-):
-    sa_user, _ = principal
-    device = db.execute(select(ScannerDevice).where(ScannerDevice.id == scanner_id)).scalar_one_or_none()
-    if not device:
-        raise HTTPException(status_code=404, detail="Scanner device not found.")
-    update_scanner_status(db, device=device, status=payload.status, actor_user_id=sa_user.id, request=request)
-    db.commit()
-    return {"ok": True, "status": device.status}

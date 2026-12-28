@@ -4,6 +4,20 @@ import secrets
 import socket
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
+
+GYM_TZ = ZoneInfo("Asia/Kolkata")
+
+
+def gym_today() -> date:
+    """Current calendar date in the gym's operating timezone (IST / Asia/Kolkata)."""
+    return datetime.now(GYM_TZ).date()
+
+
+def format_gym_time(dt: datetime) -> str:
+    """Format a timestamp as HH:MM in the gym's operating timezone (IST / Asia/Kolkata)."""
+    aware = dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+    return aware.astimezone(GYM_TZ).strftime("%H:%M")
 
 from fastapi import HTTPException, Request
 from sqlalchemy import delete, func, select, update
@@ -32,7 +46,7 @@ def normalize_phone(value: str) -> str:
 
 
 def compute_effective_membership_status(m: Membership, today: date | None = None) -> str:
-    d = today or date.today()
+    d = today or gym_today()
     if m.paused or m.status == "PAUSED":
         return "PAUSED"
     if m.start_date > d:
@@ -67,7 +81,7 @@ def serialize_plan(plan: MembershipPlan) -> dict:
 
 
 def attendance_series(db: Session, *, gym_id: int | None = None, user_id: int | None = None) -> list[dict]:
-    today = date.today()
+    today = gym_today()
     days = [today - timedelta(days=offset) for offset in range(6, -1, -1)]
     stmt = select(Visit.visit_day, func.count(Visit.id)).where(Visit.visit_day.between(days[0], today))
     if gym_id is not None:
@@ -94,7 +108,7 @@ def peak_hours_series(db: Session, *, gym_id: int | None = None) -> list[dict]:
     rows = db.execute(stmt).scalars().all()
     counts: dict[str, int] = {}
     for dt in rows:
-        hr = f"{dt.astimezone(timezone.utc):%H}" if dt.tzinfo else f"{dt:%H}"
+        hr = f"{dt.astimezone(GYM_TZ):%H}" if dt.tzinfo else f"{dt.replace(tzinfo=timezone.utc).astimezone(GYM_TZ):%H}"
         counts[hr] = counts.get(hr, 0) + 1
     buckets = [
         ("05-08", "5–8 AM", ("05", "06", "07", "08")),
@@ -107,7 +121,7 @@ def peak_hours_series(db: Session, *, gym_id: int | None = None) -> list[dict]:
 
 
 def compute_user_streak(db: Session, user: User) -> dict:
-    today = date.today()
+    today = gym_today()
     week_start = today - timedelta(days=today.weekday())
     month_start = today.replace(day=1)
 
@@ -157,7 +171,7 @@ def issue_password_reset_for_user(
     gym: Gym | None,
     revoke_reason: str,
     request: Request | None = None,
-) -> str:
+) -> tuple[str, bool]:
     """Invalidate old reset tokens, create a single-use 30m token, revoke active sessions, audit, and email user."""
     if target_user.status != "ACTIVE":
         raise HTTPException(
@@ -196,7 +210,7 @@ def issue_password_reset_for_user(
     )
     db.commit()
 
-    send_templated_email(
+    email_sent = send_templated_email(
         target_user.email,
         "password_reset",
         {
@@ -208,7 +222,7 @@ def issue_password_reset_for_user(
         gym=gym,
         reply_to=settings.initial_super_admin_email if target_user.gym_id is None else None,
     )
-    return raw
+    return raw, email_sent
 
 
 def transition_user_account_status(
@@ -274,8 +288,9 @@ def transition_user_account_status(
 
     reply_to = settings.initial_super_admin_email if user.gym_id is None else None
     app_name = gym.name if gym else settings.gym_name
+    email_sent = False
     if is_approval and setup_token:
-        send_templated_email(
+        email_sent = send_templated_email(
             user.email,
             "account_approved",
             {
@@ -290,7 +305,7 @@ def transition_user_account_status(
         tpl = {"SUSPENDED": "account_suspended", "DEACTIVATED": "account_deactivated", "ACTIVE": "account_reactivated"}[
             new_status
         ]
-        send_templated_email(
+        email_sent = send_templated_email(
             user.email,
             tpl,
             {
@@ -302,7 +317,7 @@ def transition_user_account_status(
             gym=gym,
             reply_to=reply_to,
         )
-    return {"status": user.status, "approved": is_approval, "setup_path": setup_path}
+    return {"status": user.status, "approved": is_approval, "setup_path": setup_path, "email_sent": email_sent}
 
 
 def permanently_delete_user(
@@ -486,7 +501,7 @@ def compute_payment_summaries_for_users(
     today: date | None = None,
 ) -> dict[int, dict[str, object]]:
     """Compute plan price, paid amount, pending balance, 7-day grace deadline, and status per user."""
-    cur_day = today or date.today()
+    cur_day = today or gym_today()
     user_ids = list(memberships_by_user.keys())
     payments_by_user: dict[int, list[Payment]] = {uid: [] for uid in user_ids}
     if user_ids:

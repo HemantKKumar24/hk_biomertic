@@ -15,6 +15,7 @@ from email_service import send_templated_email
 from helpers import (
     EMAIL_PATTERN,
     detect_local_lan_ip,
+    gym_today,
     normalize_phone,
     serialize_plan,
 )
@@ -121,9 +122,9 @@ def authenticated_classes(
 ):
     user, _ = principal
     try:
-        target_d = date.fromisoformat(session_date) if session_date else date.today()
+        target_d = date.fromisoformat(session_date) if session_date else gym_today()
     except ValueError:
-        target_d = date.today()
+        target_d = gym_today()
 
     gym = _resolve_authenticated_gym(db, user, gym_slug)
     if not gym:

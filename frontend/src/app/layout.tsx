@@ -1,12 +1,19 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import { AuthProvider } from "@/components/AuthProvider";
 import { CursorRipple } from "@/components/CursorRipple";
 import { FooterGate } from "@/components/FooterGate";
 import { ExternalLink, Mail, MapPin, Phone } from "@/components/Icons";
 import { Navbar } from "@/components/Navbar";
+import { PwaRegistrar } from "@/components/PwaRegistrar";
 import { CLUB } from "@/lib/club";
 import "./globals.css";
+
+export const viewport: Viewport = {
+  themeColor: "#ef233c",
+  width: "device-width",
+  initialScale: 1,
+};
 
 export const metadata: Metadata = {
   title: {
@@ -14,8 +21,18 @@ export const metadata: Metadata = {
     template: `%s | ${CLUB.name} Portal`,
   },
   description: CLUB.subtitle,
+  applicationName: "TMF Portal",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "TMF Portal",
+  },
   icons: {
-    icon: "/images/tmf-logo.png",
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
 };
 
@@ -27,6 +44,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <AuthProvider>
           <CursorRipple />
+          <PwaRegistrar />
           <Navbar />
           <main>{children}</main>
           <FooterGate>

@@ -1,8 +1,10 @@
+import os
 from collections.abc import Generator
 
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from config import ConfigurationError, get_settings, normalize_postgres_url
 
@@ -28,14 +30,24 @@ def get_engine() -> Engine:
                 "DATABASE_URL is not configured. PostgreSQL is required; SQLite fallback is disabled."
             )
         url = normalize_postgres_url(settings.database_url)
-        _engine = create_engine(
-            url,
-            pool_pre_ping=True,
-            pool_size=10,
-            max_overflow=20,
-            connect_args={"connect_timeout": 5},
-            future=True,
+        use_null_pool = bool(
+            os.environ.get("VERCEL")
+            or os.environ.get("VERCEL_ENV")
+            or ":6543/" in url
+            or ":6543?" in url
+            or "-pooler." in url
         )
+        engine_kwargs: dict = {
+            "pool_pre_ping": True,
+            "connect_args": {"connect_timeout": 5, "prepare_threshold": 0},
+            "future": True,
+        }
+        if use_null_pool:
+            engine_kwargs["poolclass"] = NullPool
+        else:
+            engine_kwargs["pool_size"] = 5
+            engine_kwargs["max_overflow"] = 5
+        _engine = create_engine(url, **engine_kwargs)
         _session_factory = sessionmaker(bind=_engine, autoflush=False, autocommit=False, expire_on_commit=False)
     return _engine
 

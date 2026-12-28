@@ -15,6 +15,8 @@ from helpers import (
     compute_membership_payment_summary,
     compute_user_streak,
     enforce_pending_payment_suspension,
+    format_gym_time,
+    gym_today,
 )
 from models import Gym, Membership, ScannerDevice, User, Visit
 from qr_service import get_persisted_member_qr, verify_qr_credential
@@ -336,7 +338,7 @@ def process_check_in(
     """
     method = (identity.method or "QR").strip().upper()
     now = utcnow()
-    today = date.today()
+    today = gym_today()
 
     # 1-6. Scanner device validation (when invoked via scanner device auth)
     if scanner is not None:
@@ -900,7 +902,7 @@ def query_attendance_page(
             "member_code": u.member_code or f"USR-{u.id}",
             "visit_day": v.visit_day.isoformat(),
             "checked_in_at": v.checked_at.isoformat(),
-            "time_label": f"{v.checked_at:%H:%M}",
+            "time_label": format_gym_time(v.checked_at),
             "method": v.method,
             "source_type": v.source_type,
             "scanner_device": sd.device_identifier if sd else "ADMIN_PORTAL",

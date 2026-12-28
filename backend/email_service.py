@@ -118,7 +118,59 @@ class ResendProvider(EmailProvider):
             timeout=15,
         )
         if resp.status_code >= 400:
-            raise EmailDeliveryError(f"Resend returned HTTP {resp.status_code}")
+            err_name = ""
+            try:
+                body = resp.json()
+                if isinstance(body, dict) and isinstance(body.get("name"), str):
+                    err_name = body["name"][:60]
+            except ValueError:
+                pass
+            suffix = f" ({err_name})" if err_name else ""
+            raise EmailDeliveryError(f"Resend returned HTTP {resp.status_code}{suffix}")
+
+
+class BrevoProvider(EmailProvider):
+    def __init__(self, *, api_key: str, from_email: str, from_name: str):
+        if not api_key or not from_email:
+            raise ConfigurationError("BREVO_API_KEY and EMAIL_FROM are required for Brevo.")
+        self.api_key = api_key
+        self.from_email = from_email
+        self.from_name = from_name
+
+    def send(
+        self,
+        *,
+        to_email: str,
+        subject: str,
+        html_body: str,
+        text_body: str,
+        reply_to: str | None = None,
+    ) -> None:
+        payload: dict[str, object] = {
+            "sender": {"name": self.from_name, "email": self.from_email},
+            "to": [{"email": to_email}],
+            "subject": subject,
+            "htmlContent": html_body,
+            "textContent": text_body,
+        }
+        if reply_to:
+            payload["replyTo"] = {"email": reply_to}
+        resp = httpx.post(
+            "https://api.brevo.com/v3/smtp/email",
+            headers={"api-key": self.api_key, "accept": "application/json"},
+            json=payload,
+            timeout=15,
+        )
+        if resp.status_code >= 400:
+            err_code = ""
+            try:
+                body = resp.json()
+                if isinstance(body, dict) and isinstance(body.get("code"), str):
+                    err_code = body["code"][:60]
+            except ValueError:
+                pass
+            suffix = f" ({err_code})" if err_code else ""
+            raise EmailDeliveryError(f"Brevo returned HTTP {resp.status_code}{suffix}")
 
 
 class SendGridProvider(EmailProvider):
@@ -219,6 +271,12 @@ def get_email_provider() -> EmailProvider:
     if provider == "resend":
         return ResendProvider(
             api_key=settings.resend_api_key,
+            from_email=settings.email_from,
+            from_name=settings.email_from_name,
+        )
+    if provider == "brevo":
+        return BrevoProvider(
+            api_key=settings.brevo_api_key,
             from_email=settings.email_from,
             from_name=settings.email_from_name,
         )

@@ -36,6 +36,8 @@ from helpers import (
     compute_user_streak,
     dispatch_scanner_pairing_email,
     enforce_pending_payment_suspension,
+    format_gym_time,
+    gym_today,
     issue_password_reset_for_user,
     normalize_phone,
     peak_hours_series,
@@ -274,7 +276,7 @@ def admin_dashboard(
 ):
     admin_user, _ = principal
     gym_id = admin_user.gym_id or 0
-    today = date.today()
+    today = gym_today()
     gym = db.execute(select(Gym).where(Gym.id == gym_id)).scalar_one()
 
     total_members = int(
@@ -363,7 +365,7 @@ def admin_dashboard(
                 "name": u.full_name,
                 "code": u.member_code or f"USR-{u.id}",
                 "date": v.visit_day.isoformat(),
-                "time": f"{v.checked_at:%H:%M}",
+                "time": format_gym_time(v.checked_at),
             }
             for v, u in recent_visits
         ],
@@ -384,7 +386,7 @@ def list_gym_members(
 ):
     admin_user, _ = principal
     gym_id = admin_user.gym_id or 0
-    today = date.today()
+    today = gym_today()
 
     stmt = (
         select(User, Membership, MemberQrPass)
@@ -500,7 +502,7 @@ def create_gym_member(
     if not plan:
         raise HTTPException(status_code=422, detail="Selected membership plan not found in your gym.")
 
-    today = date.today()
+    today = gym_today()
     try:
         start_d = date.fromisoformat(payload.start_date.strip()) if payload.start_date.strip() else today
         expires_d = (
@@ -636,7 +638,7 @@ def get_gym_member(
         "qr_version": qr.version if qr else 0,
         "qr_updated_at": qr.updated_at.isoformat() if qr else "",
         "streak": streak,
-        "visits": [{"day": v.visit_day.isoformat(), "time": f"{v.checked_at:%H:%M}"} for v in visits],
+        "visits": [{"day": v.visit_day.isoformat(), "time": format_gym_time(v.checked_at)} for v in visits],
         "payments": [
             {
                 "id": p.id,
@@ -679,7 +681,7 @@ def update_gym_member(
     try:
         expires_d = date.fromisoformat(payload.expires_at)
         due_d = date.fromisoformat(payload.payment_due_at)
-        start_d = date.fromisoformat(payload.start_date) if payload.start_date.strip() else date.today()
+        start_d = date.fromisoformat(payload.start_date) if payload.start_date.strip() else gym_today()
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Enter valid ISO dates.") from exc
 
@@ -780,13 +782,16 @@ def approve_gym_member(
         revoke_prefix="account",
         request=request,
     )
+    email_sent = bool(result.get("email_sent"))
     msg = (
         f"Approved {user.full_name} — account is now ACTIVE and setup email sent."
+        if result["approved"] and email_sent
+        else f"Approved {user.full_name} — account is now ACTIVE, but setup email could not be delivered."
         if result["approved"]
         else f"Activated {user.full_name}."
     )
-    resp: dict[str, object] = {"ok": True, "status": result["status"], "message": msg}
-    if result["setup_path"]:
+    resp: dict[str, object] = {"ok": True, "status": result["status"], "email_sent": email_sent, "message": msg}
+    if result["setup_path"] and get_settings().app_env == "development":
         resp["setup_path"] = result["setup_path"]
     return resp
 
@@ -828,13 +833,16 @@ def update_gym_member_status(
         revoke_prefix="account",
         request=request,
     )
+    email_sent = bool(result.get("email_sent"))
     msg = (
         f"Approved {user.full_name} — account is now ACTIVE and setup email sent."
+        if result["approved"] and email_sent
+        else f"Approved {user.full_name} — account is now ACTIVE, but setup email could not be delivered."
         if result["approved"]
         else f"Member status updated to {result['status']}."
     )
-    resp: dict[str, object] = {"ok": True, "status": result["status"], "message": msg}
-    if result["setup_path"]:
+    resp: dict[str, object] = {"ok": True, "status": result["status"], "email_sent": email_sent, "message": msg}
+    if result["setup_path"] and get_settings().app_env == "development":
         resp["setup_path"] = result["setup_path"]
     return resp
 
@@ -853,7 +861,7 @@ def reset_gym_member_password(
     assert_same_gym(db, admin_user, user.gym_id, request=request, resource_type="user", resource_id=user_id)
 
     gym = db.execute(select(Gym).where(Gym.id == admin_user.gym_id)).scalar_one_or_none()
-    raw = issue_password_reset_for_user(
+    raw, email_sent = issue_password_reset_for_user(
         db,
         target_user=user,
         actor_user_id=admin_user.id,
@@ -861,7 +869,17 @@ def reset_gym_member_password(
         revoke_reason="admin_password_reset",
         request=request,
     )
-    return {"message": f"Password reset link issued for {user.email}.", "reset_path": f"/reset-password?token={raw}"}
+    resp: dict[str, object] = {
+        "email_sent": email_sent,
+        "message": (
+            f"Password reset link issued for {user.email}."
+            if email_sent
+            else f"Password reset token issued for {user.email}, but email delivery failed."
+        ),
+    }
+    if get_settings().app_env == "development":
+        resp["reset_path"] = f"/reset-password?token={raw}"
+    return resp
 
 
 @router.delete("/members/{user_id}", dependencies=[Depends(require_csrf)])
@@ -1305,7 +1323,7 @@ def record_gym_payment(
     plan_name = plan.name if plan else (m.plan_name if m else "General membership")
     price_snap = float(plan.price) if plan else (float(m.purchased_price) if m else payload.amount)
 
-    today = date.today()
+    today = gym_today()
     explicit_due = bool(payload.new_payment_due_at.strip())
     if payload.status == "confirmed" and payload.kind in {"membership", "renewal"}:
         if payload.new_expires_at.strip():
@@ -1421,7 +1439,7 @@ def list_admin_classes(
     db: Session = Depends(get_db),
 ):
     admin_user, _ = principal
-    today = date.today()
+    today = gym_today()
     classes = db.execute(select(GymClass).where(GymClass.gym_id == admin_user.gym_id).order_by(GymClass.id.asc())).scalars().all()
     booked = {
         cid: int(cnt)
@@ -1566,7 +1584,7 @@ def send_reminders(
     db: Session = Depends(get_db),
 ):
     admin_user, _ = principal
-    today = date.today()
+    today = gym_today()
     soon = today + timedelta(days=7)
 
     if payload.user_id is not None:
@@ -1610,9 +1628,17 @@ def admin_reports(
     db: Session = Depends(get_db),
 ):
     admin_user, _ = principal
-    today = date.today()
-    start_d = date.fromisoformat(from_date) if from_date else today.replace(day=1)
-    end_d = date.fromisoformat(to_date) if to_date else today
+    today = gym_today()
+    try:
+        start_d = date.fromisoformat(from_date.strip()) if from_date.strip() else today.replace(day=1)
+        end_d = date.fromisoformat(to_date.strip()) if to_date.strip() else today
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="Enter valid ISO dates (YYYY-MM-DD) for from_date and to_date.",
+        ) from exc
+    if start_d > end_d:
+        raise HTTPException(status_code=422, detail="from_date must be on or before to_date.")
     start_dt = datetime.combine(start_d, datetime.min.time(), tzinfo=timezone.utc)
     end_dt = datetime.combine(end_d, datetime.max.time(), tzinfo=timezone.utc)
 
