@@ -82,15 +82,15 @@ class PostgresIntegrationTests(unittest.TestCase):
                     slug=f"tmf-test-{suffix}",
                     name="Team Muscle Fitness",
                     city="Hyderabad",
-                    contact_email="interviewacc2400@gmail.com",
-                    email="interviewacc2400@gmail.com",
+                    contact_email="hemanthdobriyal@gmail.com",
+                    email="hemanthdobriyal@gmail.com",
                     website="https://www.teammusclefitness.com/",
                     status="ACTIVE",
                 )
                 db.add(tmf)
                 db.flush()
                 created_gym_ids.append(tmf.id)
-            self.assertEqual(tmf.contact_email, "interviewacc2400@gmail.com")
+            self.assertEqual(tmf.contact_email, "hemanthdobriyal@gmail.com")
             self.assertEqual(tmf.website, "https://www.teammusclefitness.com/")
             seed_gym_defaults(db, tmf)
 
@@ -276,7 +276,7 @@ class PostgresIntegrationTests(unittest.TestCase):
                 self.assertIn("/set-password?token=", r_tmf_approve.json()["setup_path"])
                 self.assertEqual(len(sent_emails), 1)
                 self.assertEqual(sent_emails[0]["from"], "TMF Gym Management <notifications@teammusclefitness.com>")
-                self.assertEqual(sent_emails[0]["reply_to"], "interviewacc2400@gmail.com")
+                self.assertEqual(sent_emails[0]["reply_to"], "hemanthdobriyal@gmail.com")
                 self.assertEqual(sent_emails[0]["to"], [tmf_member_email])
 
                 # Partial payment (1000 on 1999 plan -> PARTIAL / 999 pending) -> balance payment (999 -> PAID / 0 pending)

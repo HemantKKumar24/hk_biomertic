@@ -247,7 +247,7 @@ COOKIE_DOMAIN=
 EMAIL_PROVIDER=disabled
 EMAIL_FROM=notifications@teammusclefitness.com
 EMAIL_FROM_NAME=TMF Gym Management
-EMAIL_REPLY_TO=interviewacc2400@gmail.com
+EMAIL_REPLY_TO=hemanthdobriyal@gmail.com
 
 # Optional HTTP Email Provider Keys
 RESEND_API_KEY=<YOUR_RESEND_API_KEY>
@@ -268,7 +268,7 @@ GYM_WHATSAPP=917702553859
 BACKEND_URL=http://127.0.0.1:8000
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 NEXT_PUBLIC_GYM_NAME=TEAM MUSCLE FITNESS
-NEXT_PUBLIC_GYM_CONTACT_EMAIL=interviewacc2400@gmail.com
+NEXT_PUBLIC_GYM_CONTACT_EMAIL=hemanthdobriyal@gmail.com
 NEXT_PUBLIC_GYM_WHATSAPP=917702553859
 ```
 
@@ -311,7 +311,7 @@ NEXT_PUBLIC_GYM_WHATSAPP=917702553859
 | `BACKEND_URL` | Local dev only | `http://127.0.0.1:8000` | Next.js `/api/[...path]` proxy target. Auto-injected in Vercel by `vercel.json`. |
 | `NEXT_PUBLIC_APP_URL` | Recommended | — | Public frontend URL exposed to the browser. |
 | `NEXT_PUBLIC_GYM_NAME` | Optional | `TEAM MUSCLE FITNESS` | Club name rendered in UI header/footer. |
-| `NEXT_PUBLIC_GYM_CONTACT_EMAIL` | Optional | `interviewacc2400@gmail.com` | Public contact email displayed in UI. |
+| `NEXT_PUBLIC_GYM_CONTACT_EMAIL` | Optional | `hemanthdobriyal@gmail.com` | Public contact email displayed in UI. |
 | `NEXT_PUBLIC_GYM_WHATSAPP` | Optional | `917702553859` | Club WhatsApp number (digits only) for chat links. |
 | `NEXT_PUBLIC_PORTAL_URL`, `NEXT_PUBLIC_MAIN_SITE_URL` | Optional | `https://portal.teammusclefitness.com` / `https://www.teammusclefitness.com` | Cross-links used in [`club.ts`](file:///c:/Users/heman/OneDrive/Desktop/hkd_project/hk_biomertic/frontend/src/lib/club.ts). |
 

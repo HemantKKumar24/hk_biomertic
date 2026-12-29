@@ -168,14 +168,14 @@ class EnterpriseSecurityUnitTests(unittest.TestCase):
                     "EMAIL_PROVIDER": "resend",
                     "EMAIL_FROM": "notifications@teammusclefitness.com",
                     "EMAIL_FROM_NAME": "TMF Gym Management",
-                    "EMAIL_REPLY_TO": "interviewacc2400@gmail.com",
+                    "EMAIL_REPLY_TO": "hemanthdobriyal@gmail.com",
                     "RESEND_API_KEY": "re_test_key_placeholder",
                 },
             ),
             patch("email_service.httpx.post", side_effect=fake_post),
         ):
             get_settings.cache_clear()
-            gym_tmf = Gym(id=1, slug="team-muscle-fitness", name="Team Muscle Fitness", contact_email="interviewacc2400@gmail.com")
+            gym_tmf = Gym(id=1, slug="team-muscle-fitness", name="Team Muscle Fitness", contact_email="hemanthdobriyal@gmail.com")
             ok = send_templated_email(
                 "member@example.com",
                 "account_approved",
@@ -185,7 +185,7 @@ class EnterpriseSecurityUnitTests(unittest.TestCase):
             self.assertTrue(ok)
             self.assertIsInstance(captured["json"], dict)
             self.assertEqual(captured["json"]["from"], "TMF Gym Management <notifications@teammusclefitness.com>")
-            self.assertEqual(captured["json"]["reply_to"], "interviewacc2400@gmail.com")
+            self.assertEqual(captured["json"]["reply_to"], "hemanthdobriyal@gmail.com")
             self.assertEqual(captured["json"]["to"], ["member@example.com"])
 
             gym_b = Gym(id=2, slug="iron-peak", name="Iron Peak", contact_email="ironpeak@example.com")

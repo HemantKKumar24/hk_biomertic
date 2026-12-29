@@ -21,7 +21,7 @@
 
 | Domain | Configuration | Status |
 |---|---|---|
-| **Initial Gym Tenant** | `TEAM MUSCLE FITNESS` (`slug: team-muscle-fitness`), `https://www.teammusclefitness.com/`, `contact_email: interviewacc2400@gmail.com` | **IMPLEMENTED AND VERIFIED** |
+| **Initial Gym Tenant** | `TEAM MUSCLE FITNESS` (`slug: team-muscle-fitness`), `https://www.teammusclefitness.com/`, `contact_email: hemanthdobriyal@gmail.com` | **IMPLEMENTED AND VERIFIED** |
 | **Sending Identity (Resend)** | Verified domain `teammusclefitness.com`, sender `TMF Gym Management <notifications@teammusclefitness.com>` | **IMPLEMENTED AND VERIFIED** |
 | **Dynamic Tenant Reply-To** | Resolved per gym from `gyms.contact_email` (`EMAIL_REPLY_TO` acts only as fallback) | **IMPLEMENTED AND VERIFIED** |
 | **Platform Super Admin** | `INITIAL_SUPER_ADMIN_EMAIL=hkoffice2402@gmail.com` (TOTP MFA + 15-min step-up re-auth) | **IMPLEMENTED AND VERIFIED** |
@@ -97,7 +97,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    SA["SUPER_ADMIN (gym_id = NULL, Mandatory MFA)"] -->|"Manages Gyms, Admins & Scanner Fleet"| G1["Gym 1: Team Muscle Fitness (interviewacc2400@gmail.com)"]
+    SA["SUPER_ADMIN (gym_id = NULL, Mandatory MFA)"] -->|"Manages Gyms, Admins & Scanner Fleet"| G1["Gym 1: Team Muscle Fitness (hemanthdobriyal@gmail.com)"]
     SA -->|"Scales to Gym 2..N"| G2["Gym N: Any Added Gym (own contact_email)"]
     G1 --> A1["ADMIN (Gym 1 Only)"]
     G1 --> U1["USER (Gym 1 Members)"]

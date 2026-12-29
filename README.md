@@ -27,7 +27,7 @@ Multi-tenant gym membership management platform powered by **FastAPI** (`backend
 - **Sending domain & identity**: Uses Resend with verified domain `teammusclefitness.com` (`EMAIL_FROM=notifications@teammusclefitness.com`, `EMAIL_FROM_NAME=TMF Gym Management`). No real inbox is required at `notifications@teammusclefitness.com`.
 - **Dynamic per-gym `Reply-To`**: Each `Gym` row in PostgreSQL stores `contact_email` and `website`. Tenant emails (invitations, account approvals, password setup, password resets for gym users/admins, account status changes) dynamically set `Reply-To` from `gym.contact_email` (`EMAIL_REPLY_TO` serves only as fallback).
 - **Platform vs Gym separation**:
-  - **Team Muscle Fitness** (`slug: team-muscle-fitness`): `contact_email = interviewacc2400@gmail.com`, `website = https://www.teammusclefitness.com/`.
+  - **Team Muscle Fitness** (`slug: team-muscle-fitness`): `contact_email = hemanthdobriyal@gmail.com`, `website = https://www.teammusclefitness.com/`.
   - **Platform Super Admin** (`INITIAL_SUPER_ADMIN_EMAIL`): `hkoffice2402@gmail.com` (used for Super Admin account bootstrap and platform governance notifications).
 
 ---
@@ -43,7 +43,7 @@ Multi-tenant gym membership management platform powered by **FastAPI** (`backend
    - Set `DATABASE_URL=postgresql://postgres:<YOUR_POSTGRES_PASSWORD>@localhost:5432/gym_management`
    - Generate RS256 PEM keys (keep `*.pem` untracked) and paste `\n`-escaped PEM strings into `JWT_PRIVATE_KEY` and `JWT_PUBLIC_KEY`
    - Set a 32-byte URL-safe Fernet key for `MFA_ENCRYPTION_KEY`, random secret for `GYM_QR_SECRET`, and `RESEND_API_KEY`
-   - Set `EMAIL_PROVIDER=resend`, `EMAIL_FROM=notifications@teammusclefitness.com`, `EMAIL_FROM_NAME=TMF Gym Management`, and fallback `EMAIL_REPLY_TO=interviewacc2400@gmail.com`
+   - Set `EMAIL_PROVIDER=resend`, `EMAIL_FROM=notifications@teammusclefitness.com`, `EMAIL_FROM_NAME=TMF Gym Management`, and fallback `EMAIL_REPLY_TO=hemanthdobriyal@gmail.com`
 
 ### 3. Backend Dependencies, Migrations & Bootstrap
 
@@ -113,6 +113,6 @@ npm.cmd run build
 
 ### Required Production Environment Variables in Vercel
 - **Secrets:** `DATABASE_URL` (Supabase Transaction Pooler `:6543` URI with `sslmode=require`), `JWT_PRIVATE_KEY`, `MFA_ENCRYPTION_KEY`, `GYM_QR_SECRET`, `RESEND_API_KEY`
-- **Non-secrets:** `APP_ENV=production`, `APP_BASE_URL`, `CORS_ALLOWED_ORIGINS`, `COOKIE_SECURE=true`, `COOKIE_SAMESITE=lax`, `INITIAL_SUPER_ADMIN_EMAIL=hkoffice2402@gmail.com`, `JWT_ALGORITHM=RS256`, `JWT_ISSUER=gym-management-api`, `JWT_AUDIENCE=gym-management-portal`, `JWT_PUBLIC_KEY`, `EMAIL_PROVIDER=resend`, `EMAIL_FROM=notifications@teammusclefitness.com`, `EMAIL_FROM_NAME=TMF Gym Management`, `EMAIL_REPLY_TO=interviewacc2400@gmail.com`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_GYM_NAME`, `NEXT_PUBLIC_GYM_CONTACT_EMAIL`
+- **Non-secrets:** `APP_ENV=production`, `APP_BASE_URL`, `CORS_ALLOWED_ORIGINS`, `COOKIE_SECURE=true`, `COOKIE_SAMESITE=lax`, `INITIAL_SUPER_ADMIN_EMAIL=hkoffice2402@gmail.com`, `JWT_ALGORITHM=RS256`, `JWT_ISSUER=gym-management-api`, `JWT_AUDIENCE=gym-management-portal`, `JWT_PUBLIC_KEY`, `EMAIL_PROVIDER=resend`, `EMAIL_FROM=notifications@teammusclefitness.com`, `EMAIL_FROM_NAME=TMF Gym Management`, `EMAIL_REPLY_TO=hemanthdobriyal@gmail.com`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_GYM_NAME`, `NEXT_PUBLIC_GYM_CONTACT_EMAIL`
 
 Before first production login, run `alembic upgrade head` and `python app.py --bootstrap --set-super-admin-password` against the production PostgreSQL database.

@@ -31,7 +31,7 @@ services:
       - key: EMAIL_FROM_NAME
         value: TMF Gym Management
       - key: EMAIL_REPLY_TO
-        value: interviewacc2400@gmail.com
+        value: hemanthdobriyal@gmail.com
       - key: INITIAL_SUPER_ADMIN_EMAIL
         value: hkoffice2402@gmail.com
       - key: APP_BASE_URL
